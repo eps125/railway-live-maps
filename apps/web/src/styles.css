@@ -1448,58 +1448,78 @@ button.map-page__mode:hover {
   color: var(--color-text-faint);
 }
 
-.map-inspector--new {
-  width: 360px;
-}
-
 .map-inspector--classic {
   max-width: min(360px, calc(100% - 24px));
 }
 
-/* 2026-10-30 (owner): the units, one chip each, in the row under the headcode and route. */
-.run-popup__units {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
+/* ---------------------------------------------------------------------------------------------
+ * Train panel, new layout (2026-11-30 redesign; owner: the 10-30 version read as generic).
+ * A solid panel rather than frosted glass; type and rules do the work — no pills, chips or glow.
+ * Colour is kept for meaning only: the delay band (headcode, status edge, the train on the line,
+ * lateness) and late/on-time actuals.
+ * ------------------------------------------------------------------------------------------- */
+
+.map-inspector--new {
+  width: 372px;
+  background: var(--color-bg-elevated);
+  backdrop-filter: none;
+  border-radius: 6px;
+  font-size: 0.8125rem;
+  line-height: 1.4;
 }
 
-.run-popup__unit {
-  padding: 0 0.35rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-bg-inset);
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  line-height: 1.5;
-  color: var(--color-text);
-}
-
-.run-popup__unit-fleet {
-  margin-left: 0.25rem;
+.map-inspector--new.map-inspector--run .map-inspector__title {
+  padding: 0.4rem 0.6rem 0.4rem 0.85rem;
+  background: var(--color-bg-elevated);
+  backdrop-filter: none;
+  font-size: 0.7rem;
   color: var(--color-text-faint);
 }
 
-/* The train: headcode chip (in its colour on the map), route, operator and units. */
-/* Layout "A" (owner's choice, 2026-10-30): a departure board. The headcode sits beside the
- * destination in large type, with "from" the origin under it. */
+.map-inspector--new .map-inspector__following {
+  color: var(--color-text-faint);
+}
+
+.map-inspector--new .map-inspector__following::before {
+  display: none;
+}
+
+.map-inspector--new .map-inspector__close {
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  padding: 0;
+  border-radius: 3px;
+  font-size: 1.1rem;
+}
+
+.map-inspector--new .map-inspector__close:hover {
+  background: var(--color-bg-hover);
+}
+
+.map-inspector--new.map-inspector--run .map-inspector__body {
+  padding: 0.85rem 0.85rem 0.75rem;
+}
+
+/* Headcode block — the berth's own look, in its delay colour — beside the destination. */
 .run-popup__header {
   display: flex;
   align-items: flex-start;
-  gap: 0.65rem;
+  gap: 0.7rem;
 }
 
 .run-popup__headcode {
   flex: none;
-  margin-top: 0.1rem;
-  padding: 0.1rem 0.45rem;
+  padding: 0.12rem 0.4rem;
   border: 1px solid var(--map-berth-stroke, #6aa4de);
-  border-radius: var(--radius-sm);
+  border-radius: 2px;
   background: var(--map-berth-fill, #3d7fc4);
   color: #04101f;
   font-family: var(--font-mono);
-  font-size: 1.15rem;
+  font-size: 1.05rem;
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.2;
+  letter-spacing: 0.02em;
 }
 
 .run-popup__heading {
@@ -1507,7 +1527,7 @@ button.map-page__mode:hover {
 }
 
 .run-popup__route {
-  font-size: 1rem;
+  font-size: 1.05rem;
   font-weight: 600;
   line-height: 1.25;
   color: var(--color-text);
@@ -1516,126 +1536,258 @@ button.map-page__mode:hover {
 .run-popup__from {
   margin-top: 0.1rem;
   color: var(--color-text-muted);
-  font-size: 0.76rem;
-  line-height: 1.3;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
 }
 
-/* One row: how late, who runs it, its units. */
-.run-popup__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 0.5rem;
-  margin-top: 0.7rem;
+/* Operator and units, one plain line. */
+.run-popup__service {
+  margin: 0.55rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
 }
 
 .run-popup__operator {
   color: var(--color-text);
-  font-size: 0.76rem;
 }
 
-.run-popup__status-pill {
-  padding: 0.1rem 0.55rem;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background: var(--color-bg-inset);
-  color: #04101f;
-  font-size: 0.74rem;
-  font-weight: 600;
-  white-space: nowrap;
+.run-popup__operator + .run-popup__units::before {
+  content: " · ";
+  color: var(--color-text-faint);
 }
 
-.run-popup__status-pill:not([style]) {
+.run-popup__unit {
+  font-variant-numeric: tabular-nums;
   color: var(--color-text);
 }
 
-/* The last report, or an estimate's working. */
-.run-popup__report {
-  margin: 0.35rem 0 0;
+.run-popup__unit-fleet {
   color: var(--color-text-muted);
-  font-size: 0.72rem;
-  line-height: 1.35;
 }
 
-/* 2026-10-30 (owner request): the schedule as a journey timeline. Five columns: a dot on the
- * line, the stop, platform, booked and actual/expected time (four without TRUST times). */
+/* Where the train is and how late, edged in its delay colour. */
+.run-popup__status {
+  margin-top: 0.8rem;
+  padding: 0.5rem 0.65rem 0.55rem;
+  border-left: 3px solid var(--color-border);
+  border-radius: 0 3px 3px 0;
+  background: var(--color-bg-inset);
+}
+
+.run-popup__status-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.run-popup__where {
+  min-width: 0;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.run-popup__lateness {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--color-text-muted);
+}
+
+.run-popup__lateness strong {
+  font-weight: 400;
+}
+
+.run-popup__lateness--on_time {
+  color: var(--color-success);
+}
+
+.run-popup__lateness--minor {
+  color: #d9b92c;
+}
+
+.run-popup__lateness--moderate {
+  color: #ec8a1c;
+}
+
+.run-popup__lateness--severe {
+  color: var(--color-danger);
+}
+
+:root[data-theme="light"] .run-popup__lateness--minor {
+  color: #8a6d00;
+}
+
+:root[data-theme="light"] .run-popup__lateness--moderate {
+  color: #bc4c00;
+}
+
+.run-popup__report {
+  margin: 0.15rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Calling points: a line diagram. Columns: the line, stop, platform, booked, actual. ---- */
 .run-popup__journey {
-  margin-top: 0.75rem;
+  margin-top: 1rem;
+}
+
+.run-popup__journey-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.run-popup__section-title {
+  margin: 0;
   font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+
+.run-popup__link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 0.72rem;
+  text-decoration: underline;
+  text-decoration-color: var(--color-border);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.run-popup__link:hover {
+  color: var(--color-text);
+  text-decoration-color: currentColor;
 }
 
 .run-popup__journey-head,
-.run-popup__stop {
+.run-popup__stop,
+.run-popup__now,
+.run-popup__earlier {
   display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) 2.1rem 2.9rem 2.9rem;
+  grid-template-columns: 16px minmax(0, 1fr) 2rem 2.6rem 2.6rem;
   align-items: center;
-  gap: 0 0.4rem;
+  gap: 0 0.45rem;
 }
 
 .run-popup__journey-head--booked,
 .run-popup__stops--booked .run-popup__stop {
-  grid-template-columns: 14px minmax(0, 1fr) 2.1rem 2.9rem;
+  grid-template-columns: 16px minmax(0, 1fr) 2rem 2.6rem;
 }
 
 .run-popup__journey-head {
-  padding-bottom: 0.2rem;
+  margin-top: 0.45rem;
+  padding-bottom: 0.25rem;
+  border-bottom: 1px solid var(--color-border-subtle);
   color: var(--color-text-faint);
   font-size: 0.68rem;
 }
 
+.run-popup__journey-head > :nth-child(3) {
+  text-align: center;
+}
+
+.run-popup__journey-head > :nth-child(n + 4) {
+  text-align: right;
+}
+
 .run-popup__stops {
-  margin: 0;
+  margin: 0.2rem 0 0;
   padding: 0;
   list-style: none;
 }
 
-.run-popup__stop {
+.run-popup__stop,
+.run-popup__now,
+.run-popup__earlier {
   position: relative;
   min-height: 1.6rem;
 }
 
-/* The line joining the dots. */
-.run-popup__stop::before {
+.run-popup__now,
+.run-popup__earlier {
+  grid-template-columns: 16px minmax(0, 1fr);
+}
+
+/* The line, and a tick on it for each call. Travelled line is drawn brighter. */
+.run-popup__line {
+  position: relative;
+  align-self: stretch;
+}
+
+.run-popup__line::before {
   content: "";
   position: absolute;
-  left: 6px;
+  left: 7px;
   top: 0;
   bottom: 0;
   width: 2px;
   background: var(--color-border);
 }
 
-.run-popup__stop:first-child::before {
+.run-popup__stop:not(.run-popup__stop--pass) .run-popup__line::after {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: calc(50% - 1px);
+  width: 7px;
+  height: 2px;
+  background: var(--color-border);
+}
+
+/* Ends: the line stops, with a cross-bar. */
+.run-popup__stop--origin .run-popup__line::before {
   top: 50%;
 }
 
-.run-popup__stop:last-child::before {
+.run-popup__stop--destination .run-popup__line::before {
   bottom: 50%;
 }
 
-.run-popup__stop-dot {
-  position: relative;
-  justify-self: center;
-  width: 10px;
-  height: 10px;
-  border: 2px solid var(--color-text-faint);
-  border-radius: 50%;
-  background: var(--color-bg-panel);
+.run-popup__stop--origin .run-popup__line::after,
+.run-popup__stop--destination .run-popup__line::after {
+  left: 2px !important;
+  width: 12px !important;
 }
 
-.run-popup__stop--end .run-popup__stop-dot {
-  border-radius: 2px;
-}
-
-.run-popup__stop--pass .run-popup__stop-dot {
-  width: 6px;
-  height: 6px;
-  border-width: 1px;
-}
-
-.run-popup__stop--passed .run-popup__stop-dot {
-  border-color: var(--color-text-faint);
+.run-popup__stop--passed .run-popup__line::before,
+.run-popup__stop--passed .run-popup__line::after {
   background: var(--color-text-faint);
+}
+
+.run-popup__now .run-popup__line::before,
+.run-popup__stop--here .run-popup__line::before {
+  background: linear-gradient(var(--color-text-faint) 50%, var(--color-border) 50%);
+}
+
+.run-popup__stop--here.run-popup__stop--destination .run-popup__line::before {
+  background: var(--color-text-faint);
+}
+
+/* Stops folded away above: the line, dashed. */
+.run-popup__earlier .run-popup__line::before {
+  background: repeating-linear-gradient(var(--color-text-faint) 0 3px, transparent 3px 6px);
+}
+
+/* The train on the line, in its delay colour. */
+.run-popup__train {
+  position: absolute;
+  z-index: 1;
+  left: 3px;
+  top: 50%;
+  width: 10px;
+  height: 15px;
+  border-radius: 2px;
+  background: var(--map-berth-fill, #3d7fc4);
+  box-shadow: 0 0 0 2px var(--color-bg-elevated);
+  transform: translateY(-50%);
 }
 
 .run-popup__stop-name {
@@ -1645,35 +1797,43 @@ button.map-page__mode:hover {
   color: var(--color-text);
 }
 
-.run-popup__stop--passed .run-popup__stop-name,
+.run-popup__stop--origin .run-popup__stop-name,
+.run-popup__stop--destination .run-popup__stop-name {
+  font-weight: 600;
+}
+
+.run-popup__stop--here {
+  background: var(--color-bg-hover);
+  border-radius: 3px;
+}
+
+.run-popup__stop--here .run-popup__stop-name {
+  font-weight: 600;
+}
+
+.run-popup__stop--passed .run-popup__stop-name {
+  color: var(--color-text-muted);
+}
+
+.run-popup__stop--pass {
+  min-height: 1.35rem;
+  font-size: 0.74rem;
+}
+
 .run-popup__stop--pass .run-popup__stop-name {
   color: var(--color-text-muted);
 }
 
-.run-popup__stop-tag {
-  color: var(--color-text-faint);
-  font-size: 0.68rem;
-}
-
 .run-popup__stop-platform {
   text-align: center;
-}
-
-.run-popup__platform {
-  display: inline-block;
-  min-width: 1.3rem;
-  padding: 0 0.2rem;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  line-height: 1.3;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .run-popup__stop-time {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
   text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text);
 }
 
 .run-popup__stop--passed .run-popup__stop-time,
@@ -1690,85 +1850,79 @@ button.map-page__mode:hover {
 }
 
 .run-popup__expected {
-  color: var(--color-warning);
-  font-style: italic;
+  color: var(--color-text-muted);
 }
 
-/* Where the train is now: between the last reported stop and the next. */
-.run-popup__now {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-height: 1.5rem;
-  padding-left: 1px;
-  color: var(--color-accent);
-  font-size: 0.72rem;
-  font-weight: 600;
+.run-popup__now-text {
+  color: var(--color-text-muted);
+  font-size: 0.74rem;
 }
 
-.run-popup__now::before {
-  content: "";
-  position: absolute;
-  left: 6px;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--color-border);
-}
-
-.run-popup__now-mark {
-  position: relative;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  box-shadow: 0 0 0 3px var(--color-accent-muted);
-}
-
-.run-popup__fold {
-  padding: 0.15rem 0;
-  border: none;
-  background: none;
-  color: var(--color-accent);
-  font: inherit;
-  font-size: 0.72rem;
-  cursor: pointer;
-}
-
-.run-popup__fold:hover {
-  text-decoration: underline;
+.run-popup__earlier .run-popup__link {
+  justify-self: start;
 }
 
 .run-popup__journey-foot {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.5rem;
-  margin-top: 0.2rem;
+  margin: 0.35rem 0 0;
   color: var(--color-text-faint);
-  font-size: 0.68rem;
+  font-size: 0.7rem;
 }
 
 /* Everything technical, folded. */
 .run-popup__details {
-  margin-top: 0.6rem;
-  padding-top: 0.5rem;
+  margin-top: 0.9rem;
   border-top: 1px solid var(--color-border-subtle);
-  font-size: 0.74rem;
 }
 
 .run-popup__details summary {
-  color: var(--color-text-muted);
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0 0.1rem;
+  list-style: none;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--color-text);
   cursor: pointer;
 }
 
+.run-popup__details summary::-webkit-details-marker {
+  display: none;
+}
+
+.run-popup__details summary::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-left: 5px solid var(--color-text-muted);
+  transition: transform 0.12s ease;
+}
+
+.run-popup__details[open] summary::before {
+  transform: rotate(90deg);
+}
+
 .run-popup__details dl {
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0;
   margin-top: 0.4rem;
+}
+
+.run-popup__details dt,
+.run-popup__details dd {
+  padding: 0.22rem 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.run-popup__details dt {
+  color: var(--color-text-muted);
 }
 
 .run-popup__details dd {
   overflow-wrap: anywhere;
+  font-size: 0.74rem;
 }
 
 .map-inspector__candidates {

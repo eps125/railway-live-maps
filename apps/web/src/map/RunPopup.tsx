@@ -222,6 +222,9 @@ export interface RunPopupProps {
   /** 2026-10-30: TIPLOCs of the stations and labelled places drawn near the train's berth on the
    * map, nearest first — what the journey's position line names, instead of a berth. */
   nearbyTiplocs?: readonly string[];
+  /** 2026-11-30: TIPLOC of the station whose platform the train's berth is drawn against, if any
+   * (`platformStationTiploc`) — the train is then "at" that station, not "near" it. */
+  platformTiploc?: string | null;
   onClose: () => void;
 }
 
@@ -299,8 +302,8 @@ export function lastReportText(report: NonNullable<PopupDelay["lastReport"]>): s
   return `${REPORT_KIND[report.eventKind]}${where}${when ? ` ${when}` : ""}${how ? `, ${how.toLowerCase()}` : ""}`;
 }
 
-/** 2026-10-30 (popup redesign): the last TRUST report as a short sentence for under the status
- * pill — "Departed Bridge Street Junction 17:00". The lateness is the pill's, so it isn't repeated. */
+/** 2026-10-30 (popup redesign): the last TRUST report as a short sentence —
+ * "Departed Bridge Street Junction 17:00". The lateness is shown beside it, so isn't repeated. */
 function reportSentence(report: NonNullable<PopupDelay["lastReport"]>): string {
   const kind = REPORT_KIND[report.eventKind];
   const where = report.locationName ? ` ${placeCase(report.locationName)}` : "";
@@ -308,37 +311,50 @@ function reportSentence(report: NonNullable<PopupDelay["lastReport"]>): string {
   return `${kind.charAt(0).toUpperCase()}${kind.slice(1)}${where}${when ? ` ${when}` : ""}`;
 }
 
-/** What the line under the status pill says: an estimate's working (Milestone 97c), or TRUST's
- * last report. `null` when there's nothing to add. */
-function statusDetail(delay: PopupDelay): string | null {
-  if (delay.estimated && delay.estimate) {
-    const since = hhmm(delay.estimate.standingSince);
-    let detail = delay.estimate.carried
-      ? "Held earlier and not reported since"
-      : delay.estimate.basis === "timing_point"
-        ? `Still here after its booked departure${since ? `; standing since ${since}` : ""}`
-        : `Standing${since ? ` since ${since}` : ""}, longer than trains normally take here`;
-    if (delay.lastReport) detail += `. Last report: ${lastReportText(delay.lastReport)}`;
-    return detail;
-  }
-  return delay.lastReport ? reportSentence(delay.lastReport) : null;
+/** Milestone 97c: an estimate's working, in words. */
+function estimateWorking(delay: PopupDelay): string | null {
+  if (!delay.estimated || !delay.estimate) return null;
+  const since = hhmm(delay.estimate.standingSince);
+  let detail = delay.estimate.carried
+    ? "Held earlier and not reported since"
+    : delay.estimate.basis === "timing_point"
+      ? `Still here after its booked departure${since ? `; standing since ${since}` : ""}`
+      : `Standing${since ? ` since ${since}` : ""}, longer than trains normally take here`;
+  if (delay.lastReport) detail += `. Last report: ${lastReportText(delay.lastReport)}`;
+  return detail;
 }
 
-/** Milestone 97c (docs/adr/0021): how late the train is, marked when estimated — redesigned
- * 2026-10-30 as a pill in its band's colour. */
-function StatusPill({ delay }: { delay: PopupDelay }): JSX.Element {
+/** 2026-11-30 (status redesign): TRUST's last report at a stop on the journey, in words —
+ * "Departed Preston 11:51", or just "Arrived 11:48" when the headline already names the place. */
+function journeyReportSentence(row: JourneyRow, namePlace: boolean): string | null {
+  if (!row.report) return null;
+  const running = row.loc.running;
+  const verb = !row.isCall
+    ? "Passed"
+    : row.loc.locationType === "destination" || !running?.departure
+      ? "Arrived"
+      : "Departed";
+  const where = namePlace ? ` ${placeName(row.loc.tiploc, row.loc.locationName)}` : "";
+  const when = hhmm(row.report.actual);
+  return `${verb}${where}${when ? ` ${when}` : ""}`;
+}
+
+/** Milestone 97c (docs/adr/0021): how late the train is, marked when estimated. 2026-11-30: plain
+ * text in its band's colour, beside where the train is, rather than a coloured pill. */
+function Lateness({ delay }: { delay: PopupDelay }): JSX.Element {
   const headline = lateness(delay.minutesLate) ?? "No delay information";
-  const colours = delay.band === "none" ? null : DELAY_BAND_COLORS[delay.band];
   return (
-    <span
-      className="run-popup__status-pill"
-      aria-label="Delay"
-      style={colours ? { background: colours.fill, borderColor: colours.stroke } : undefined}
-    >
-      {delay.estimated ? <strong>Estimated </strong> : null}
-      {delay.estimated ? headline.toLowerCase() : headline}
+    <span className={`run-popup__lateness run-popup__lateness--${delay.band}`} aria-label="Delay">
+      {delay.estimated ? <strong>Estimated</strong> : null}
+      {delay.estimated ? ` ${headline.toLowerCase()}` : headline}
     </span>
   );
+}
+
+/** A platform as TRUST sends it (" 2") or the schedule has it, or null. */
+function cleanPlatform(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : null;
 }
 
 function formatIso(iso: string | null): string {
@@ -486,48 +502,54 @@ function journeyRows(locations: EffectiveLocation[]): JourneyRow[] {
 /**
  * 2026-10-30 (owner request, popup redesign): the schedule as a journey — one row per stop with
  * its platform, booked time and, when the API sends TRUST's reports (`running`), the actual time;
- * stops still to come show an expected time carried forward from the current delay, marked as an
- * estimate. Passing points and stops already well behind the train fold away. The train's
- * position (the berth this popup is following) sits after the last reported stop. Replaces the
- * old six-column table, which didn't fit a phone.
+ * stops still to come show an expected time carried forward from the current delay. Passing
+ * points and stops already well behind the train fold away.
+ *
+ * 2026-11-30 (owner: the panel looked generic): drawn as a railway line diagram — one line down
+ * the left, a tick for each call, a cross-bar at each end, passing points with no tick — and the
+ * train itself as a small block on the line in its delay colour. Standing at a stop, that stop's
+ * row is the train's; otherwise the train sits on the line between the stops, with where it is.
  */
 function JourneyTimeline({
-  locations,
+  rows,
+  lastReported,
+  position,
   currentLate,
   estimated,
-  nearbyTiplocs,
+  trainColour,
 }: {
-  locations: EffectiveLocation[];
+  rows: JourneyRow[];
+  lastReported: number;
+  position: TrainPosition | null;
   currentLate: number | null;
   /** The delay carried forward is Milestone 97's held-train estimate, not TRUST's own figure. */
   estimated: boolean;
-  /** Stations and labelled places on the map near the train's berth, nearest first. */
-  nearbyTiplocs: readonly string[];
+  trainColour: string | null;
 }): JSX.Element | null {
   const [showPasses, setShowPasses] = useState(false);
   const [showEarlier, setShowEarlier] = useState(false);
-  if (locations.length === 0) return null;
+  if (rows.length === 0) return null;
 
-  const rows = journeyRows(locations);
-  const hasRunning = locations.some((loc) => loc.running !== undefined);
-  let lastReported = -1;
-  for (const row of rows) if (row.report) lastReported = row.index;
+  const hasRunning = rows.some((row) => row.loc.running !== undefined);
   const passCount = rows.filter((row) => !row.isCall).length;
+  const atIndex = position?.atIndex ?? null;
 
   // Stops behind the train fold to the last one it called at or passed.
   const passedCalls = rows.filter((row) => row.isCall && row.index <= lastReported);
   const keepFrom = passedCalls.length > 0 ? passedCalls[passedCalls.length - 1]!.index : -1;
   const earlierCount = passedCalls.length - 1;
   const visible = rows.filter(
-    (row) => (row.isCall || showPasses) && (showEarlier || row.index >= keepFrom),
+    (row) =>
+      (row.isCall || showPasses || row.index === atIndex) && (showEarlier || row.index >= keepFrom),
   );
   const expectedLate = currentLate !== null && currentLate > 0 ? currentLate : null;
   let showedExpected = false;
-  const position = trainPosition(rows, lastReported, nearbyTiplocs);
+  const trainStyle = trainColour ? { background: trainColour } : undefined;
 
   const items: JSX.Element[] = [];
   visible.forEach((row) => {
-    const passed = row.index <= lastReported;
+    const passed = row.index <= lastReported && row.index !== atIndex;
+    const isHere = row.index === atIndex;
     const late = row.report?.minutesLate ?? null;
     let actual: JSX.Element | null = null;
     if (row.report) {
@@ -536,7 +558,7 @@ function JourneyTimeline({
           {hhmm(row.report.actual)}
         </span>
       );
-    } else if (!passed && hasRunning && expectedLate !== null) {
+    } else if (row.index > lastReported && hasRunning && expectedLate !== null) {
       const booked = bookedMinutes(row.booked);
       if (booked !== null) {
         showedExpected = true;
@@ -547,7 +569,8 @@ function JourneyTimeline({
         );
       }
     }
-    const platform = row.report?.platform ?? row.loc.platform;
+    const platform = cleanPlatform(row.report?.platform) ?? cleanPlatform(row.loc.platform);
+    const end = row.loc.locationType === "origin" || row.loc.locationType === "destination";
     items.push(
       <li
         key={row.loc.seqNo}
@@ -555,116 +578,174 @@ function JourneyTimeline({
           "run-popup__stop",
           passed ? "run-popup__stop--passed" : "",
           row.isCall ? "" : "run-popup__stop--pass",
-          row.loc.locationType === "origin" || row.loc.locationType === "destination"
-            ? "run-popup__stop--end"
-            : "",
+          end ? `run-popup__stop--${row.loc.locationType}` : "",
+          isHere ? "run-popup__stop--here" : "",
         ]
           .filter(Boolean)
           .join(" ")}
+        aria-current={isHere ? "location" : undefined}
       >
-        <span className="run-popup__stop-dot" aria-hidden="true" />
+        <span className="run-popup__line" aria-hidden="true">
+          {isHere ? <span className="run-popup__train" style={trainStyle} /> : null}
+        </span>
         <span className="run-popup__stop-name">
           {placeName(row.loc.tiploc, row.loc.locationName)}
-          {row.isCall ? null : <span className="run-popup__stop-tag"> passes</span>}
         </span>
-        <span className="run-popup__stop-platform">
-          {platform ? <span className="run-popup__platform">{platform}</span> : null}
-        </span>
+        <span className="run-popup__stop-platform">{platform}</span>
         <span className="run-popup__stop-time">{formatTime(row.booked)}</span>
         {hasRunning ? <span className="run-popup__stop-time">{actual}</span> : null}
       </li>,
     );
   });
-  if (position) {
+  if (position && atIndex === null) {
     // After the last visible row the position follows; folded rows don't move it.
     const at = visible.filter((row) => row.index <= position.after).length;
     items.splice(
       at,
       0,
       <li key="now" className="run-popup__now">
-        <span className="run-popup__now-mark" aria-hidden="true" />
-        {position.text}
+        <span className="run-popup__line" aria-hidden="true">
+          <span className="run-popup__train" style={trainStyle} />
+        </span>
+        <span className="run-popup__now-text">{position.text}</span>
       </li>,
     );
   }
 
   return (
     <section className="run-popup__journey" aria-label="Journey">
-      <div
-        className={`run-popup__journey-head${hasRunning ? "" : " run-popup__journey-head--booked"}`}
-      >
-        <span />
-        <span>Calling at</span>
-        <span>Plat</span>
-        <span>Booked</span>
-        {hasRunning ? <span>Actual</span> : null}
-      </div>
-      {earlierCount > 0 ? (
-        <button type="button" className="run-popup__fold" onClick={() => setShowEarlier((v) => !v)}>
-          {showEarlier
-            ? "Hide earlier stops"
-            : `${earlierCount} earlier stop${earlierCount === 1 ? "" : "s"}`}
-        </button>
-      ) : null}
-      <ol className={`run-popup__stops${hasRunning ? "" : " run-popup__stops--booked"}`}>
-        {items}
-      </ol>
-      <div className="run-popup__journey-foot">
+      <div className="run-popup__journey-bar">
+        <h3 className="run-popup__section-title">Calling points</h3>
         {passCount > 0 ? (
           <button
             type="button"
-            className="run-popup__fold"
+            className="run-popup__link"
+            aria-pressed={showPasses}
             onClick={() => setShowPasses((v) => !v)}
           >
             {showPasses
               ? "Hide passing points"
               : `Show ${passCount} passing point${passCount === 1 ? "" : "s"}`}
           </button>
-        ) : (
-          <span />
-        )}
-        {showedExpected ? (
-          <span>
-            {estimated
-              ? "Expected times assume the estimated delay holds"
-              : "Expected times assume the delay holds"}
-          </span>
         ) : null}
       </div>
+      <div
+        className={`run-popup__journey-head${hasRunning ? "" : " run-popup__journey-head--booked"}`}
+        aria-hidden="true"
+      >
+        <span />
+        <span />
+        <span>Plat</span>
+        <span>Booked</span>
+        {hasRunning ? <span>Actual</span> : null}
+      </div>
+      <ol className={`run-popup__stops${hasRunning ? "" : " run-popup__stops--booked"}`}>
+        {earlierCount > 0 ? (
+          <li className="run-popup__earlier">
+            <span className="run-popup__line" aria-hidden="true" />
+            <button
+              type="button"
+              className="run-popup__link"
+              onClick={() => setShowEarlier((v) => !v)}
+            >
+              {showEarlier
+                ? "Hide earlier stops"
+                : `${earlierCount} earlier stop${earlierCount === 1 ? "" : "s"}`}
+            </button>
+          </li>
+        ) : null}
+        {items}
+      </ol>
+      {showedExpected ? (
+        <p className="run-popup__journey-foot">
+          {estimated
+            ? "Expected times assume the estimated delay holds"
+            : "Expected times assume the delay holds"}
+        </p>
+      ) : null}
     </section>
   );
 }
 
+/** Where the train is (`trainPosition`). `atIndex` is the schedule row it is standing at or
+ * passing, when it is at one; otherwise the train sits on the line after row `after`. */
+export interface TrainPosition {
+  text: string;
+  after: number;
+  atIndex?: number;
+}
+
 /**
- * 2026-10-30 (owner): where the train is, in place names only — never a berth or TD code. "Near
- * X" when a station or labelled place on the map close to the train's berth is on its schedule
- * (calling or passing, matched by TIPLOC); otherwise "Between A and B" from its last TRUST report
- * and the next point of the schedule, passing points included. `after` is the schedule index the
- * marker follows.
+ * 2026-10-30 (owner): where the train is, in place names only — never a berth or TD code.
+ *
+ * 2026-11-30 (owner: a train standing at Preston said "Near Preston"), in order:
+ * 1. "At X" when the train's berth is drawn against a platform of station X (`platformTiploc`)
+ *    and X is on its schedule — "Passing X" if it is booked to pass.
+ * 2. "At X" when TRUST's last report is an arrival at X with no departure since, and X is drawn
+ *    near the train's berth. (Not without the map agreeing: a missed departure report would
+ *    otherwise leave a train "at" a station it left long ago.)
+ * 3. "Near X" when a station or labelled place on the map close to the berth is on its schedule.
+ * 4. Otherwise "Between A and B" from its last TRUST report and the next point of the schedule,
+ *    passing points included — or "At B" when B was the end of the line.
  */
 export function trainPosition(
-  rows: ReadonlyArray<{ index: number; loc: { tiploc: string; locationName: string | null } }>,
+  rows: ReadonlyArray<{
+    index: number;
+    isCall?: boolean;
+    loc: {
+      tiploc: string;
+      locationName: string | null;
+      running?: { arrival: unknown; departure: unknown } | null;
+    };
+  }>,
   lastReported: number,
   nearbyTiplocs: readonly string[],
-): { text: string; after: number } | null {
-  for (const tiploc of nearbyTiplocs) {
-    const row = rows.find((r) => r.loc.tiploc === tiploc);
+  platformTiploc: string | null = null,
+): TrainPosition | null {
+  const nameOf = (row: (typeof rows)[number]) => placeName(row.loc.tiploc, row.loc.locationName);
+  // A schedule can pass the same place twice: take the visit not yet behind the train.
+  const visit = (tiploc: string) =>
+    rows.find((r) => r.loc.tiploc === tiploc && r.index >= lastReported) ??
+    rows.find((r) => r.loc.tiploc === tiploc);
+
+  if (platformTiploc) {
+    const row = visit(platformTiploc);
     if (row) {
-      const name = placeName(row.loc.tiploc, row.loc.locationName);
-      // Beside the last report when there is one; otherwise just before the place itself.
-      return { text: `Near ${name}`, after: lastReported >= 0 ? lastReported : row.index - 1 };
+      const passing = row.isCall === false;
+      return {
+        text: `${passing ? "Passing" : "At"} ${nameOf(row)}`,
+        after: row.index,
+        atIndex: row.index,
+      };
     }
   }
-  if (lastReported < 0) return null;
-  const from = rows[lastReported]!;
+
+  const last = lastReported >= 0 ? rows[lastReported] : undefined;
+  if (
+    last &&
+    last.isCall !== false &&
+    last.loc.running?.arrival &&
+    !last.loc.running.departure &&
+    nearbyTiplocs.includes(last.loc.tiploc)
+  ) {
+    return { text: `At ${nameOf(last)}`, after: last.index, atIndex: last.index };
+  }
+
+  for (const tiploc of nearbyTiplocs) {
+    const row = visit(tiploc);
+    if (row) {
+      // Beside the last report when there is one; otherwise just before the place itself.
+      return {
+        text: `Near ${nameOf(row)}`,
+        after: lastReported >= 0 ? lastReported : row.index - 1,
+      };
+    }
+  }
+  if (!last) return null;
   const to = rows[lastReported + 1];
-  const fromName = placeName(from.loc.tiploc, from.loc.locationName);
-  return {
-    text: to
-      ? `Between ${fromName} and ${placeName(to.loc.tiploc, to.loc.locationName)}`
-      : `At ${fromName}`,
-    after: lastReported,
-  };
+  return to
+    ? { text: `Between ${nameOf(last)} and ${nameOf(to)}`, after: lastReported }
+    : { text: `At ${nameOf(last)}`, after: lastReported, atIndex: lastReported };
 }
 
 /** One row of the details list. */
@@ -787,7 +868,7 @@ function TrainDetails({ data }: { data: CurrentRunResponse }): JSX.Element | nul
   const unidentified = !effective && candidates !== undefined;
   return (
     <details className="run-popup__details" open={unidentified}>
-      <summary>Train details</summary>
+      <summary>Service details</summary>
       <dl>{rows}</dl>
       {effective?.activation === null ? (
         <p className="map-inspector__note">No TRUST activation seen for this schedule today.</p>
@@ -827,20 +908,26 @@ function TrainDetails({ data }: { data: CurrentRunResponse }): JSX.Element | nul
 
 /**
  * 2026-10-30 (popup redesign; layout "A", owner's choice): a departure-board header — the headcode
- * in its map colour beside where the train is going, "from" where it started underneath; then one
- * row of how late it is, who runs it and its units; then the last report. Then the journey and
- * the details.
+ * in its map colour beside where the train is going, where it started underneath; then where it
+ * is and how late; then the journey and the details.
+ *
+ * 2026-11-30 (owner: it read as generic): the train named the way the railway names one — "11:24
+ * Blackpool North to Manchester Airport" — the operator and units as one plain line, and the
+ * status a single block: where the train is (in words, "At Preston, platform 2"), how late in its
+ * band's colour, and the report that says so. No pills or badges.
  */
 function TrainCard({
   data,
   nearbyTiplocs,
+  platformTiploc,
 }: {
   data: CurrentRunResponse;
   nearbyTiplocs: readonly string[];
+  platformTiploc: string | null;
 }): JSX.Element {
   const effective = data.effective;
   const band = data.delay?.band;
-  const chip = band && band !== "none" ? DELAY_BAND_COLORS[band] : null;
+  const colours = band && band !== "none" ? DELAY_BAND_COLORS[band] : null;
   const hasRoute = effective ? "originTiploc" in effective : false;
   const destination = hasRoute
     ? placeName(effective?.destinationTiploc, effective?.destinationName)
@@ -853,51 +940,98 @@ function TrainCard({
   const operator = effective?.operatorCode
     ? (OPERATOR_NAMES[effective.operatorCode] ?? effective.operatorCode)
     : null;
-  // Sent only with `popup.formation` (empty without it), so the chips follow that permission.
+  // Sent only with `popup.formation` (empty without it), so the units follow that permission.
   const units = data.unitAllocation ?? [];
+  const fleets = [...new Set(units.map((unit) => unit.fleetId))];
   const currentLate =
     data.delay?.minutesLate ?? effective?.latestMovement?.variationMinutes ?? null;
-  const detail = data.delay ? statusDetail(data.delay) : null;
+
+  const rows = effective?.locations ? journeyRows(effective.locations) : [];
+  let lastReported = -1;
+  for (const row of rows) if (row.report) lastReported = row.index;
+  const position = trainPosition(rows, lastReported, nearbyTiplocs, platformTiploc);
+  const originRow = rows.find((row) => row.loc.locationType === "origin");
+  const originTime = originRow && originRow.booked ? formatTime(originRow.booked) : null;
+
+  // Where the train is, and the line under it: an estimate's working, else the report it rests on.
+  const here = position?.atIndex !== undefined ? rows[position.atIndex] : undefined;
+  const herePlatform = here
+    ? (cleanPlatform(here.report?.platform) ?? cleanPlatform(here.loc.platform))
+    : null;
+  const where = position
+    ? `${position.text}${herePlatform && here?.isCall ? `, platform ${herePlatform}` : ""}`
+    : null;
+  const lastRow = lastReported >= 0 ? rows[lastReported] : undefined;
+  const detail =
+    (data.delay ? estimateWorking(data.delay) : null) ??
+    (lastRow
+      ? journeyReportSentence(lastRow, lastRow.index !== position?.atIndex)
+      : data.delay?.lastReport
+        ? reportSentence(data.delay.lastReport)
+        : null);
 
   return (
     <>
       <header className="run-popup__header">
         <span
           className="run-popup__headcode"
-          style={chip ? { background: chip.fill, borderColor: chip.stroke } : undefined}
+          style={colours ? { background: colours.fill, borderColor: colours.stroke } : undefined}
         >
           {data.headcode}
         </span>
         <div className="run-popup__heading">
           {destination ? <div className="run-popup__route">{destination}</div> : null}
-          {origin ? <div className="run-popup__from">from {origin}</div> : null}
+          {origin ? (
+            <div className="run-popup__from">
+              {originTime ? `${originTime} from ${origin}` : `from ${origin}`}
+            </div>
+          ) : null}
         </div>
       </header>
 
-      {data.delay || operator || units.length > 0 ? (
-        <div className="run-popup__meta">
-          {data.delay ? <StatusPill delay={data.delay} /> : null}
+      {operator || units.length > 0 ? (
+        <p className="run-popup__service">
           {operator ? <span className="run-popup__operator">{operator}</span> : null}
           {units.length > 0 ? (
             <span className="run-popup__units" aria-label="Units">
-              {units.map((unit) => (
-                <span key={`${unit.position}-${unit.unitNo}`} className="run-popup__unit">
-                  {unit.unitNo}
-                  <span className="run-popup__unit-fleet">{unit.fleetId}</span>
+              {units.map((unit, i) => (
+                <span key={`${unit.position}-${unit.unitNo}`}>
+                  {i > 0 ? " + " : null}
+                  <span className="run-popup__unit">{unit.unitNo}</span>
+                  {fleets.length > 1 ? (
+                    <span className="run-popup__unit-fleet"> ({unit.fleetId})</span>
+                  ) : null}
                 </span>
               ))}
+              {fleets.length === 1 ? (
+                <span className="run-popup__unit-fleet"> · Class {fleets[0]}</span>
+              ) : null}
             </span>
           ) : null}
+        </p>
+      ) : null}
+
+      {where || data.delay || detail ? (
+        <div
+          className="run-popup__status"
+          style={colours ? { borderLeftColor: colours.fill } : undefined}
+        >
+          <div className="run-popup__status-line">
+            <span className="run-popup__where">{where ?? "Position not known"}</span>
+            {data.delay ? <Lateness delay={data.delay} /> : null}
+          </div>
+          {detail ? <p className="run-popup__report">{detail}</p> : null}
         </div>
       ) : null}
-      {detail ? <p className="run-popup__report">{detail}</p> : null}
 
-      {effective?.locations ? (
+      {rows.length > 0 ? (
         <JourneyTimeline
-          locations={effective.locations}
+          rows={rows}
+          lastReported={lastReported}
+          position={position}
           currentLate={currentLate}
           estimated={data.delay?.estimated ?? false}
-          nearbyTiplocs={nearbyTiplocs}
+          trainColour={colours?.fill ?? null}
         />
       ) : null}
 
@@ -1208,6 +1342,7 @@ function RunPopupMemberSection({
   berth,
   showHeading,
   nearbyTiplocs,
+  platformTiploc,
   newLayout,
   state,
 }: {
@@ -1215,6 +1350,7 @@ function RunPopupMemberSection({
   berth: string;
   showHeading: boolean;
   nearbyTiplocs: readonly string[];
+  platformTiploc: string | null;
   newLayout: boolean;
   state: MemberState;
 }): JSX.Element | null {
@@ -1230,7 +1366,7 @@ function RunPopupMemberSection({
       {error ? <p className="app-error">{error}</p> : null}
       {!error && data ? (
         newLayout ? (
-          <TrainCard data={data} nearbyTiplocs={nearbyTiplocs} />
+          <TrainCard data={data} nearbyTiplocs={nearbyTiplocs} platformTiploc={platformTiploc} />
         ) : (
           <ClassicTrainCard data={data} />
         )
@@ -1248,6 +1384,7 @@ export function RunPopup({
   atIso = null,
   lost = null,
   nearbyTiplocs = [],
+  platformTiploc = null,
   onClose,
 }: RunPopupProps): JSX.Element | null {
   const resolvedMembers = members && members.length > 0 ? members : [{ tdArea, berth }];
@@ -1440,6 +1577,7 @@ export function RunPopup({
               berth={member.berth}
               showHeading={showBerths && displayMembers.length > 1}
               nearbyTiplocs={nearbyTiplocs}
+              platformTiploc={platformTiploc}
               newLayout={newLayout}
               state={state}
             />

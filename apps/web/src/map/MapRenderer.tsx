@@ -57,6 +57,7 @@ import { RunPopup } from "./RunPopup.js";
 import {
   followTrain,
   nearbyPlaceTiplocs,
+  platformStationTiploc,
   type FollowResult,
   type FollowedTrain,
 } from "./followTrain.js";
@@ -2153,6 +2154,24 @@ export function MapRenderer({
         : [],
     [selectedRect, elements],
   );
+  // 2026-11-30: the station whose platform the train's berth is drawn against, if any — so its
+  // popup says "At Preston", not "Near Preston", when it is standing in the platform.
+  const platformTiploc = useMemo(
+    () =>
+      selectedRect
+        ? platformStationTiploc(
+            selectedRect,
+            elements as Iterable<{
+              type: string;
+              x?: number;
+              y?: number;
+              tiploc?: string;
+              points?: Array<{ x: number; y: number }>;
+            }>,
+          )
+        : null,
+    [selectedRect, elements],
+  );
 
   return (
     <div className="map-frame">
@@ -2207,6 +2226,7 @@ export function MapRenderer({
           atIso={atIso}
           lost={selection?.lost ?? null}
           nearbyTiplocs={nearbyTiplocs}
+          platformTiploc={platformTiploc}
           onClose={() => setSelection(null)}
         />
       ) : null}

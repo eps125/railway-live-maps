@@ -1228,7 +1228,7 @@ describe("RunPopup journey timeline", () => {
     expect(screen.getByText("from Wigan North Western")).toBeInTheDocument();
     expect(screen.getByText("1S07")).toHaveClass("run-popup__headcode");
     expect(screen.getByText("Avanti West Coast")).toBeInTheDocument();
-    expect(screen.getByLabelText("Units")).toHaveTextContent("390119390");
+    expect(screen.getByLabelText("Units")).toHaveTextContent("390119 · Class 390");
   });
 
   it("shows actual times where TRUST reported, the train's position, then expected times", async () => {
@@ -1283,9 +1283,71 @@ describe("RunPopup journey timeline", () => {
     expect(screen.queryByText("Wigan North Western")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "1 earlier stop" }));
     expect(screen.getByText("Wigan North Western")).toBeInTheDocument();
-    expect(screen.getByText("Between Preston and Lancaster")).toBeInTheDocument();
+    // In the status block, and as the train's place on the line.
+    expect(
+      screen.getByText("Between Preston and Lancaster", { selector: ".run-popup__where" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Between Preston and Lancaster", { selector: ".run-popup__now-text" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Departed Preston 12:47")).toBeInTheDocument();
     expect(screen.getByText("13:01")).toHaveClass("run-popup__expected");
     expect(screen.getByText("Expected times assume the delay holds")).toBeInTheDocument();
+  });
+
+  it("says a train standing in a platform is At the station, with its platform (2026-11-30)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() =>
+        Promise.resolve(
+          jsonResponse(
+            body([
+              stop(
+                1,
+                "WIGANNW",
+                "Wigan North Western",
+                "origin",
+                { dep: "1214" },
+                {
+                  arrival: null,
+                  departure: { actual: "2026-11-02T12:22:00.000Z", minutesLate: 8, platform: "4" },
+                },
+              ),
+              stop(
+                2,
+                "PRST",
+                "PRESTON",
+                "intermediate",
+                { arr: "1236", dep: "1238" },
+                {
+                  arrival: { actual: "2026-11-02T12:44:00.000Z", minutesLate: 8, platform: " 3" },
+                  departure: null,
+                },
+              ),
+              stop(3, "LANCSTR", "Lancaster", "destination", { arr: "1252" }, null),
+            ]),
+          ),
+        ),
+      ),
+    );
+    render(
+      <NewLayout>
+        <RunPopup
+          elementId="b"
+          displayName="0107"
+          tdArea="PX"
+          berth="0107"
+          nearbyTiplocs={["PRST"]}
+          onClose={() => {}}
+        />
+      </NewLayout>,
+    );
+
+    expect(await screen.findByText("At Preston, platform 3")).toHaveClass("run-popup__where");
+    expect(screen.getByText("Arrived 12:44")).toBeInTheDocument();
+    expect(screen.queryByText(/Near Preston/)).not.toBeInTheDocument();
+    expect(screen.getByText("Preston").closest("li")).toHaveAttribute("aria-current", "location");
+    expect(screen.getByText("12:14 from Wigan North Western")).toBeInTheDocument();
   });
 
   it("shows booked times only when the API sends no TRUST times", async () => {
@@ -1327,7 +1389,7 @@ describe("RunPopup layout permission (2026-10-30)", () => {
     await screen.findByText("2A16");
     expect(again.container.querySelector(".map-inspector--new")).toBeInTheDocument();
     expect(screen.getByText("2A16")).toHaveClass("run-popup__headcode");
-    expect(screen.getByText("Train details")).toBeInTheDocument();
+    expect(screen.getByText("Service details")).toBeInTheDocument();
   });
 
   it("shows the held-train estimate in the new layout too, and says expected times carry it", async () => {
@@ -1419,12 +1481,74 @@ describe("RunPopup place names and position (2026-10-30)", () => {
       text: "Between Newton and Newton West Jn",
       after: 0,
     });
-    expect(trainPosition(rows, 2, [])).toEqual({ text: "At Cambuslang", after: 2 });
+    expect(trainPosition(rows, 2, [])).toEqual({ text: "At Cambuslang", after: 2, atIndex: 2 });
   });
 
   it("puts a nearby place before it when nothing has been reported yet", () => {
     expect(trainPosition(rows, -1, ["CMBSLNG"])).toEqual({ text: "Near Cambuslang", after: 1 });
     expect(trainPosition(rows, -1, [])).toBeNull();
+  });
+
+  // Owner report 2026-11-30: 1Y63 standing in Preston platform 2 (TRUST: arrived 11:48, no
+  // departure yet) said "Near Preston".
+  const preston = [
+    {
+      index: 0,
+      isCall: false,
+      loc: {
+        tiploc: "PRSTNFJ",
+        locationName: "FYLDE JN",
+        running: { arrival: null, departure: {} },
+      },
+    },
+    {
+      index: 1,
+      isCall: true,
+      loc: { tiploc: "PRST", locationName: "PRESTON", running: { arrival: {}, departure: null } },
+    },
+    { index: 2, isCall: false, loc: { tiploc: "PRSTRJN", locationName: "RIBBLE JUNCTION" } },
+    { index: 3, isCall: true, loc: { tiploc: "LEYLAND", locationName: "LEYLAND" } },
+  ];
+
+  it("says At, not Near, when TRUST has it arrived and not departed at a place by its berth", () => {
+    expect(trainPosition(preston, 1, ["PRST"])).toEqual({
+      text: "At Preston",
+      after: 1,
+      atIndex: 1,
+    });
+  });
+
+  it("doesn't take TRUST's word alone: the place must be by the train's berth", () => {
+    expect(trainPosition(preston, 1, [])).toEqual({
+      text: "Between Preston and Ribble Junction",
+      after: 1,
+    });
+  });
+
+  it("says At when the berth is on the station's platform, even before TRUST reports", () => {
+    expect(trainPosition(preston, 0, [], "PRST")).toEqual({
+      text: "At Preston",
+      after: 1,
+      atIndex: 1,
+    });
+  });
+
+  it("says Passing for a platform the train is booked to pass", () => {
+    const passing = preston.map((row) => (row.index === 1 ? { ...row, isCall: false } : row));
+    expect(trainPosition(passing, 0, [], "PRST")).toEqual({
+      text: "Passing Preston",
+      after: 1,
+      atIndex: 1,
+    });
+  });
+
+  it("stays Near once the train has departed from a place still close by", () => {
+    const departed = preston.map((row) =>
+      row.index === 1
+        ? { ...row, loc: { ...row.loc, running: { arrival: {}, departure: {} } } }
+        : row,
+    );
+    expect(trainPosition(departed, 1, ["PRST"])).toEqual({ text: "Near Preston", after: 1 });
   });
 });
 

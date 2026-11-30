@@ -6027,3 +6027,30 @@ same uplink). Outage rows 21 (`td_receive_silence`) and 22 (`td_ingest_lag_loss`
       because their trains had stepped on by then. Checked afterwards: none reverted.
 - Live-only overrides, as with the button: `project-td --rebuild` will not replay them. To undo,
   reopen the occupancies named by those `operator_berth_action` rows.
+
+## Train panel redesign and "At" a station (2026-11-30)
+
+Owner: the new-layout train panel "looks very AI generated" — users won't trust an app that does —
+and a train standing at Preston said "Near Preston".
+
+- [x] Position fix (`trainPosition`, in order): "At X" (or "Passing X" when booked to pass) when
+      the train's berth is drawn against a platform of station X (`platformStationTiploc`: box
+      touching the platform's, half its width alongside, nearest station with a TIPLOC within 700
+      units); "At X" when TRUST's last report is an arrival at X with no departure since and X is
+      drawn near the berth (never on TRUST alone — a missed departure report would strand the
+      train there); then "Near X" and "Between A and B" as before. Found on 1Y63 in PX 0107:
+      arrived Preston 11:48, no departure.
+- [x] Panel restyled: solid panel (no frosted glass), the train named the railway way
+      ("11:24 from Blackpool North"), operator and units as one plain line ("Northern · 323239 +
+      323213 · Class 323/0"), one status block edged in the delay colour with where the train is
+      ("At Preston, platform 2"), how late in the band's colour, and the report under it
+      ("Arrived 11:48"; derived from the journey's TRUST reports when the API sends no
+      `lastReport`). No pills, chips, glowing dots or green "Following" dot.
+- [x] Calling points drawn as a line diagram: ticks for calls, cross-bars at the ends, no tick for
+      passing points, travelled line brighter, folded earlier stops dashed; the train is a small
+      block on the line in its delay colour, on its stop's row when standing there. Platforms as
+      plain numbers; expected times grey rather than amber italics. "Train details" is now
+      "Service details", with a ruled list.
+- [x] Tests: `trainPosition` (At/Passing/Near precedence, TRUST needs the map to agree),
+      `platformStationTiploc`, the status block for a train in a platform.
+- Only the `popup.new_layout` panel changed; the classic layout is untouched.

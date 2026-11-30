@@ -67,3 +67,57 @@ export function nearbyPlaceTiplocs(
   found.sort((a, b) => a.distance - b.distance);
   return [...new Set(found.map((f) => f.tiploc))];
 }
+
+/** How far (map units) a station's name may be from a platform for that platform to be its: a
+ * big station's name sits above the top platform, so the bottom one can be ~500 below it. */
+export const PLATFORM_STATION_DISTANCE = 700;
+
+/**
+ * 2026-11-30 (owner: a train standing at Preston said "Near Preston"): the TIPLOC of the station
+ * whose platform the train's berth is drawn against, or null. A platform berth sits on a track
+ * whose platform edge is 5 units off it, so its box touches or overlaps the platform's; the next
+ * track out, with no platform face, is 20+ units clear. The station is the nearest station
+ * element with a TIPLOC to that platform.
+ */
+export function platformStationTiploc(
+  rect: { x: number; y: number; width: number; height: number },
+  elements: Iterable<{
+    type: string;
+    x?: number;
+    y?: number;
+    tiploc?: string;
+    points?: ReadonlyArray<{ x: number; y: number }>;
+  }>,
+  maxDistance = PLATFORM_STATION_DISTANCE,
+): string | null {
+  const platforms: Array<{ cx: number; cy: number }> = [];
+  const stations: Array<{ x: number; y: number; tiploc: string }> = [];
+  for (const element of elements) {
+    if (element.type === "station" && element.tiploc && element.x !== undefined) {
+      stations.push({ x: element.x, y: element.y ?? 0, tiploc: element.tiploc });
+    }
+    if (element.type !== "platform" || !element.points || element.points.length === 0) continue;
+    const xs = element.points.map((p) => p.x);
+    const ys = element.points.map((p) => p.y);
+    const left = Math.min(...xs);
+    const right = Math.max(...xs);
+    const top = Math.min(...ys);
+    const bottom = Math.max(...ys);
+    // Most of the berth alongside the platform, and its box touching the platform's.
+    const overlapX = Math.min(right, rect.x + rect.width) - Math.max(left, rect.x);
+    const gapY = Math.max(top - (rect.y + rect.height), rect.y - bottom);
+    if (overlapX >= rect.width / 2 && gapY <= 2) {
+      platforms.push({ cx: (left + right) / 2, cy: (top + bottom) / 2 });
+    }
+  }
+  let best: { tiploc: string; distance: number } | null = null;
+  for (const platform of platforms) {
+    for (const station of stations) {
+      const distance = Math.hypot(station.x - platform.cx, station.y - platform.cy);
+      if (distance <= maxDistance && (!best || distance < best.distance)) {
+        best = { tiploc: station.tiploc, distance };
+      }
+    }
+  }
+  return best?.tiploc ?? null;
+}

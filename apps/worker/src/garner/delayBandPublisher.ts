@@ -86,6 +86,7 @@ export function delayMessagesFor(
           elementId,
           description: row.description,
           band: row.band,
+          minutesLate: row.minutesLate,
           matchConfidence: row.matchConfidence,
           ...(row.estimated ? { estimated: true } : {}),
         },

@@ -47,6 +47,7 @@ export const ROUTE_PERMISSIONS: Record<string, readonly string[]> = {
   adminSClass: ["tools.s_class"],
   adminMaintenance: ["tools.maintenance"],
   adminOutages: ["map.feed_gap_details"],
+  adminDelayBands: ["admin.delay_bands"],
 };
 
 /** The Admin hub opens for anyone who can reach any page in it. */

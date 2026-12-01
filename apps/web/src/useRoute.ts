@@ -20,6 +20,7 @@ export type Route =
   | { name: "adminSClass" }
   | { name: "adminMaintenance" }
   | { name: "adminOutages" }
+  | { name: "adminDelayBands" }
   | { name: "adminUserTypes" };
 
 /** Minimal hand-rolled router for the small set of route shapes this app needs (`/` the Milestone
@@ -51,6 +52,8 @@ export function useRoute(): Route {
   if (pathname.startsWith("/admin/maintenance")) return { name: "adminMaintenance" };
   // 2026-10-30.
   if (pathname.startsWith("/admin/outages")) return { name: "adminOutages" };
+  // ADR 0023.
+  if (pathname.startsWith("/admin/delay-colours")) return { name: "adminDelayBands" };
   if (pathname.startsWith("/admin/berths/query")) return { name: "adminBerthQuery" };
   if (pathname.startsWith("/admin/berths/steps")) return { name: "adminBerthSteps" };
   // Milestone 72.

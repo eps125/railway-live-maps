@@ -121,10 +121,10 @@
   --map-signal-green: #1f883d;
   --map-platform-fill: #f0960a;
   --map-platform-stroke: #c77a00;
-  --map-delay-on-time-stroke: #1a7f37;
-  --map-delay-minor-stroke: #9a7b00;
-  --map-delay-moderate-stroke: #bc4c00;
-  --map-delay-severe-stroke: #a40e26;
+  /* ADR 0023: delay band edges and lateness text are derived from each configured band's fill —
+   * darker than the fill here, lighter on the dark map (delayBandConfig.ts). */
+  --map-delay-stroke-toward: #000000;
+  --map-delay-text-darken: 40%;
   --map-tunnel-fill: #d8dee4;
   --map-tunnel-stroke: #6e7781;
   --map-viaduct-color: #8a7a66;
@@ -1646,30 +1646,6 @@ button.map-page__mode:hover {
 .run-popup__lateness strong {
   font-weight: 400;
   margin-right: 0.25em;
-}
-
-.run-popup__lateness--on_time {
-  color: var(--color-success);
-}
-
-.run-popup__lateness--minor {
-  color: #d9b92c;
-}
-
-.run-popup__lateness--moderate {
-  color: #ec8a1c;
-}
-
-.run-popup__lateness--severe {
-  color: var(--color-danger);
-}
-
-:root[data-theme="light"] .run-popup__lateness--minor {
-  color: #8a6d00;
-}
-
-:root[data-theme="light"] .run-popup__lateness--moderate {
-  color: #bc4c00;
 }
 
 .run-popup__report {
@@ -4152,4 +4128,155 @@ button.map-page__mode:hover {
 
 .admin-outages__data--unknown {
   color: var(--color-warning);
+}
+
+/* ADR 0023: Admin › Delay colours. */
+.delay-bands {
+  max-width: 960px;
+}
+
+.delay-bands__intro {
+  margin: 0;
+  color: var(--color-text-muted);
+  line-height: 1.5;
+}
+
+.delay-bands__table-wrap {
+  overflow-x: auto;
+}
+
+.delay-bands__table input[type="text"] {
+  width: 100%;
+  min-width: 8rem;
+  box-sizing: border-box;
+}
+
+.delay-bands__from {
+  width: 5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.delay-bands__colour {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+.delay-bands__colour input[type="color"] {
+  width: 2.2rem;
+  height: 1.8rem;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+}
+
+.delay-bands__muted {
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.delay-bands__contrast {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.delay-bands__contrast--low {
+  color: var(--color-warning);
+}
+
+.delay-bands__noinfo td {
+  background: var(--color-bg-inset);
+}
+
+.delay-bands__errors {
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.5rem 1.75rem;
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-sm);
+  color: var(--color-danger);
+  font-size: 0.85rem;
+}
+
+.delay-bands__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.delay-bands__note {
+  flex: 1;
+  min-width: 10rem;
+}
+
+.delay-bands__status {
+  margin: 0;
+  color: var(--color-success);
+}
+
+.delay-bands__panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-elevated);
+}
+
+.delay-bands__panel h3 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.delay-bands__trains {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr));
+  gap: 0.5rem;
+}
+
+.delay-bands__train {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.delay-bands__berth {
+  padding: 0.2rem 0.6rem;
+  border: 2px solid;
+  border-radius: 3px;
+  color: #04101f;
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.delay-bands__try input {
+  width: 5rem;
+}
+
+.delay-bands__history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+.delay-bands__history li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  align-items: baseline;
+}
+
+.delay-bands__version {
+  font-family: var(--font-mono);
+  color: var(--color-text-muted);
 }

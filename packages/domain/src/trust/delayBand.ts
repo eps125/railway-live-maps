@@ -31,10 +31,41 @@ export function delayBandForMovement(
   timetableVariation: number | null | undefined,
   flags: number | null | undefined,
 ): DelayBand {
+  return delayBandForMinutesLate(minutesLateForMovement(timetableVariation, flags));
+}
+
+/**
+ * ADR 0023: the signed minutes late one mirrored `trust_movement` row says (negative = early), or
+ * null when it says nothing about how late — off route, or a late/early report with no minutes.
+ * Reading the missing value as zero (which `signedVariationMinutes` does) would call such a train
+ * on time.
+ */
+export function minutesLateForMovement(
+  timetableVariation: number | null | undefined,
+  flags: number | null | undefined,
+): number | null {
   const { variation } = decodeTrustMovementFlags(flags);
-  // A late or early report without its minutes says nothing about how late — don't read the
-  // missing value as zero (which `signedVariationMinutes` does) and call it on time.
   const hasMinutes = typeof timetableVariation === "number" && Number.isFinite(timetableVariation);
-  if (!hasMinutes && (variation === "late" || variation === "early")) return "none";
-  return delayBandForMinutesLate(signedVariationMinutes(timetableVariation, variation));
+  if (!hasMinutes && (variation === "late" || variation === "early")) return null;
+  return signedVariationMinutes(timetableVariation, variation);
+}
+
+/**
+ * ADR 0023: a minutes figure standing in for a fixed band name, for a message from a server that
+ * predates `minutesLate` on the wire (the rollout window only). The band's lower bound, so it
+ * falls in the same band under the default configuration.
+ */
+export function legacyMinutesForBand(band: DelayBand): number | null {
+  switch (band) {
+    case "none":
+      return null;
+    case "on_time":
+      return 0;
+    case "minor":
+      return 15;
+    case "moderate":
+      return 30;
+    case "severe":
+      return 60;
+  }
 }

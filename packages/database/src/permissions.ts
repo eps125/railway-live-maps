@@ -254,6 +254,13 @@ export const PERMISSIONS = [
     description: "Site-wide settings, including whether the public can view without a code.",
   },
   {
+    key: "admin.delay_bands",
+    category: "admin",
+    label: "Delay colours",
+    description:
+      "Change the delay colour bands: where each starts, its name and colour (ADR 0023).",
+  },
+  {
     key: "admin.audit_log",
     category: "admin",
     label: "Audit log",

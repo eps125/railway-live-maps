@@ -1,0 +1,670 @@
+<title>Delay Bands Admin Mock</title>
+<meta name="claude:viewport-fit-sides" content="cover" />
+<style>
+  /* Layout: the app's admin page shape — header, one editor panel, a live preview beside it (stacks on phones). */
+  :root {
+    --bg: #f6f8fa;
+    --panel: #ffffff;
+    --inset: #eef1f4;
+    --border: #d0d7de;
+    --text: #1f2328;
+    --muted: #59636e;
+    --accent: #0969da;
+    --danger: #cf222e;
+    --warn: #9a6700;
+    --ok: #1a7f37;
+    --berth-blue: #3d7fc4;
+    --berth-empty: #e3e8ee;
+    --headcode: #04101f;
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0d1117;
+      --panel: #151b23;
+      --inset: #10151c;
+      --border: #2d3644;
+      --text: #e6edf3;
+      --muted: #8b96a5;
+      --accent: #58a6ff;
+      --danger: #f85149;
+      --warn: #d29922;
+      --ok: #3fb950;
+      --berth-blue: #3d7fc4;
+      --berth-empty: #161d27;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0d1117;
+    --panel: #151b23;
+    --inset: #10151c;
+    --border: #2d3644;
+    --text: #e6edf3;
+    --muted: #8b96a5;
+    --accent: #58a6ff;
+    --danger: #f85149;
+    --warn: #d29922;
+    --ok: #3fb950;
+    --berth-blue: #3d7fc4;
+    --berth-empty: #161d27;
+    color-scheme: dark;
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 20px 40px;
+  }
+  .wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .mockbar {
+    font-size: 12px;
+    color: var(--warn);
+    border: 1px dashed var(--warn);
+    border-radius: 6px;
+    padding: 6px 10px;
+  }
+  .crumbs {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  h1 {
+    font-size: 22px;
+    margin: 0;
+    text-wrap: balance;
+  }
+  p.lede {
+    margin: 0;
+    color: var(--muted);
+    max-width: 70ch;
+    line-height: 1.5;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 860px) {
+    .grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+  }
+  .panel h2 {
+    font-size: 15px;
+    margin: 0;
+  }
+  .tablewrap {
+    overflow-x: auto;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 14px;
+  }
+  th {
+    text-align: left;
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: middle;
+  }
+  tr.locked td {
+    color: var(--muted);
+    background: var(--inset);
+  }
+  input[type="number"],
+  input[type="text"] {
+    font: inherit;
+    color: var(--text);
+    background: var(--inset);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 5px 7px;
+  }
+  input[type="number"] {
+    width: 74px;
+    font-variant-numeric: tabular-nums;
+  }
+  input[type="text"] {
+    width: 100%;
+    min-width: 120px;
+    box-sizing: border-box;
+  }
+  input.bad {
+    border-color: var(--danger);
+  }
+  input[type="color"] {
+    width: 38px;
+    height: 30px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: none;
+    cursor: pointer;
+  }
+  .range {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .hex {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .contrast {
+    font-size: 12px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .contrast.low {
+    color: var(--warn);
+  }
+  button {
+    font: inherit;
+    font-size: 13px;
+    border-radius: 6px;
+    padding: 6px 12px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    background: var(--inset);
+    color: var(--text);
+  }
+  button:focus-visible,
+  input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  button.primary:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  button.icon {
+    padding: 4px 8px;
+    color: var(--danger);
+    background: none;
+  }
+  button.icon:disabled {
+    color: var(--muted);
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .errors {
+    margin: 0;
+    padding: 8px 12px 8px 28px;
+    border: 1px solid var(--danger);
+    border-radius: 6px;
+    color: var(--danger);
+    font-size: 13px;
+  }
+  .errors[hidden] {
+    display: none;
+  }
+  .note {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+    margin: 0;
+  }
+  .status {
+    font-size: 13px;
+    color: var(--ok);
+  }
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font-size: 13px;
+  }
+  .key span.item {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .sw {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    border: 1px solid;
+    display: inline-block;
+  }
+  .trains {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+    gap: 8px;
+  }
+  .train {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-items: center;
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .berth {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--headcode);
+    padding: 4px 10px;
+    border-radius: 3px;
+    border: 2px solid;
+  }
+  .bar {
+    height: 10px;
+    border-radius: 5px;
+    overflow: hidden;
+    display: flex;
+    background: var(--berth-empty);
+  }
+  .hist {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .hist li {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    align-items: baseline;
+  }
+  .hist .v {
+    font-family: var(--font-mono);
+    color: var(--muted);
+  }
+  .hist .who {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .hist button {
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .berth,
+    .bar div {
+      transition:
+        background-color 0.2s,
+        border-color 0.2s;
+    }
+  }
+</style>
+
+<div class="wrap">
+  <div class="mockbar">
+    Mock for owner review (ADR 0023). Edits work in this page but nothing is saved anywhere.
+  </div>
+  <div class="crumbs">Admin › Map display › Delay colours</div>
+  <h1>Delay colour bands</h1>
+  <p class="lede">
+    Each band starts at a number of minutes late and runs up to the next band. The first band also
+    covers trains running early. Changes apply to the live map, playback, the delay key and the
+    train panel as soon as you save. Nothing is recalculated, so you can change them back at any
+    time.
+  </p>
+
+  <div class="grid">
+    <section class="panel" aria-labelledby="bands-h">
+      <div class="row">
+        <h2 id="bands-h">Bands</h2>
+        <span class="spacer"></span><span class="note" id="count"></span>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>From (min late)</th>
+              <th>Covers</th>
+              <th>Label in the key</th>
+              <th>Colour</th>
+              <th>Headcode contrast</th>
+              <th><span class="sr" aria-label="Remove"></span></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div class="row">
+        <button id="add" type="button">+ Add band</button>
+        <button id="reset" type="button">Reset to default</button>
+        <span class="spacer"></span>
+        <span class="status" id="status" role="status"></span>
+        <button id="save" class="primary" type="button">Save as version 4</button>
+      </div>
+      <ul class="errors" id="errors" hidden></ul>
+      <p class="note">
+        Bounds are whole minutes and must go up from row to row; a band ends where the next begins,
+        so there can't be gaps. Up to 8 bands. Contrast is against the dark headcode text; under
+        4.5:1 is flagged but allowed.
+      </p>
+    </section>
+
+    <div style="display: flex; flex-direction: column; gap: 16px; min-width: 0">
+      <section class="panel" aria-labelledby="prev-h">
+        <h2 id="prev-h">Preview</h2>
+        <div class="key" id="key" aria-label="Delay colour key"></div>
+        <div class="trains" id="trains"></div>
+        <div class="row">
+          <label for="try">Try minutes late</label><input id="try" type="number" value="22" /><span
+            id="tryOut"
+            class="note"
+          ></span>
+        </div>
+        <div>
+          <div class="note" style="margin-bottom: 4px">
+            Train panel journey bar (reports at 2, 9, 18, 26, 41 min late)
+          </div>
+          <div class="bar" id="bar"></div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="hist-h">
+        <h2 id="hist-h">History</h2>
+        <ul class="hist">
+          <li>
+            <span class="v">v3</span><span>current: 4 bands</span
+            ><span class="who">owner · 1 Dec 2026 14:02</span>
+          </li>
+          <li>
+            <span class="v">v2</span><span>yellow from 10</span
+            ><span class="who">owner · 1 Dec 2026 13:40</span
+            ><button type="button" disabled>Restore</button>
+          </li>
+          <li>
+            <span class="v">v1</span><span>defaults (Milestone 82)</span
+            ><span class="who">migration · 1 Dec 2026</span
+            ><button type="button" disabled>Restore</button>
+          </li>
+        </ul>
+        <p class="note">
+          Every save is a new version and is written to the audit log. Restoring saves an old
+          version again.
+        </p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+  const DEFAULTS = [
+    { id: "on_time", from: null, label: "On time", colour: "#3fb950" },
+    { id: "minor", from: 15, label: "Slightly late", colour: "#e8c93a" },
+    { id: "moderate", from: 30, label: "Late", colour: "#ec8a1c" },
+    { id: "severe", from: 60, label: "Very late", colour: "#dc4a3d" },
+  ];
+  let bands = DEFAULTS.map((b) => ({ ...b }));
+  let noInfoLabel = "No report";
+  let noInfoColour = null; // null = the normal occupied-berth blue, themed for light mode
+  const noInfoFill = () => noInfoColour ?? "var(--berth-blue)";
+  const noInfoStroke = () => (noInfoColour ? tint(noInfoColour, 0.35) : "#6aa4de");
+  const SAMPLES = [-3, 7, 18, 27, 44, 75, 130, null];
+  const HEADCODES = ["1S48", "9H21", "4M11", "1A62", "6K05", "5C48", "1M99", "2Y32"];
+
+  function lum(hex) {
+    const c = [1, 3, 5]
+      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  function contrast(a, b) {
+    const x = lum(a),
+      y = lum(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+  function tint(hex, t) {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return (
+      "#" +
+      c
+        .map((v) =>
+          Math.round(v + (255 - v) * t)
+            .toString(16)
+            .padStart(2, "0"),
+        )
+        .join("")
+    );
+  }
+  function rangeText(i) {
+    const b = bands[i],
+      next = bands[i + 1];
+    const to = next && Number.isInteger(next.from) ? next.from - 1 : null;
+    if (i === 0) return to === null ? "every train" : `early – ${to} min`;
+    if (!next) return `${b.from}+ min`;
+    return `${b.from}–${to} min`;
+  }
+  function keyText(i) {
+    const r = rangeText(i).replace("early – ", "up to ");
+    return `${bands[i].label} (${r})`;
+  }
+  function validate() {
+    const errs = [];
+    if (bands.length < 1) errs.push("Keep at least one band.");
+    if (bands.length > 8) errs.push("Up to 8 bands.");
+    bands.forEach((b, i) => {
+      if (i > 0) {
+        if (!Number.isInteger(b.from))
+          errs.push(`Row ${i + 1}: "From" must be a whole number of minutes.`);
+        else if (b.from < -60 || b.from > 1440)
+          errs.push(`Row ${i + 1}: "From" must be between -60 and 1440.`);
+        else if (i > 1 && Number.isInteger(bands[i - 1].from) && b.from <= bands[i - 1].from)
+          errs.push(
+            `Row ${i + 1}: starts at ${b.from}, which isn't after row ${i}'s ${bands[i - 1].from}.`,
+          );
+      }
+      if (!b.label.trim()) errs.push(`Row ${i + 1}: give the band a label.`);
+      if (!/^#[0-9a-f]{6}$/i.test(b.colour)) errs.push(`Row ${i + 1}: colour must be #rrggbb.`);
+    });
+    const seen = new Set();
+    bands.forEach((b) => {
+      const k = b.label.trim().toLowerCase();
+      if (k && seen.has(k)) errs.push(`Two bands are called "${b.label.trim()}".`);
+      seen.add(k);
+    });
+    return errs;
+  }
+  function bandFor(m) {
+    if (m === null) return null;
+    let found = 0;
+    bands.forEach((b, i) => {
+      if (i > 0 && Number.isInteger(b.from) && m >= b.from) found = i;
+    });
+    return bands[found];
+  }
+  function esc(s) {
+    return s.replace(
+      /[&<>"]/g,
+      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+    );
+  }
+
+  function renderRows() {
+    const rows = document.getElementById("rows");
+    const html = bands
+      .map((b, i) => {
+        const cr = contrast(b.colour, "#04101f");
+        const fromCell =
+          i === 0
+            ? `<span class="range">any (incl. early)</span>`
+            : `<input type="number" id="from-${i}" data-i="${i}" data-f="from" value="${b.from ?? ""}" aria-label="Band ${i + 1} starts at minutes late">`;
+        return `<tr>
+      <td>${fromCell}</td>
+      <td class="range" id="range-${i}">${rangeText(i)}</td>
+      <td><input type="text" id="label-${i}" data-i="${i}" data-f="label" value="${esc(b.label)}" aria-label="Band ${i + 1} label"></td>
+      <td><div class="row"><input type="color" id="colour-${i}" data-i="${i}" data-f="colour" value="${b.colour}" aria-label="Band ${i + 1} colour"><span class="hex">${b.colour}</span></div></td>
+      <td class="contrast ${cr < 4.5 ? "low" : ""}">${cr.toFixed(1)}:1${cr < 4.5 ? " low" : ""}</td>
+      <td><button type="button" class="icon" data-del="${i}" ${bands.length <= 1 ? "disabled" : ""} aria-label="Remove band ${i + 1}">Remove</button></td>
+    </tr>`;
+      })
+      .join("");
+    rows.innerHTML =
+      html +
+      `<tr class="locked">
+      <td><span class="range">—</span></td><td class="range">no report, or no minutes</td>
+      <td><input type="text" id="label-noinfo" value="${esc(noInfoLabel)}" aria-label="No information label"></td>
+      <td><div class="row"><input type="color" id="colour-noinfo" value="${noInfoColour ?? "#3d7fc4"}" aria-label="No information colour"><span class="hex">${noInfoColour ?? "normal blue"}</span>${noInfoColour ? `<button type="button" id="noinfo-reset" style="padding:2px 8px;font-size:12px">Use normal blue</button>` : ""}</div></td>
+      <td class="contrast ${contrast(noInfoColour ?? "#3d7fc4", "#04101f") < 4.5 ? "low" : ""}">${contrast(noInfoColour ?? "#3d7fc4", "#04101f").toFixed(1)}:1</td><td></td></tr>`;
+    document.getElementById("count").textContent = `${bands.length} of 8 bands + no information`;
+  }
+  function renderDerived() {
+    bands.forEach((_, i) => {
+      const r = document.getElementById(`range-${i}`);
+      if (r) r.textContent = rangeText(i);
+    });
+    const errs = validate();
+    const ul = document.getElementById("errors");
+    ul.hidden = errs.length === 0;
+    ul.innerHTML = errs.map((e) => `<li>${esc(e)}</li>`).join("");
+    document.getElementById("save").disabled = errs.length > 0;
+    bands.forEach((b, i) => {
+      const el = document.getElementById(`from-${i}`);
+      if (el)
+        el.classList.toggle(
+          "bad",
+          errs.some(
+            (e) =>
+              (e.startsWith(`Row ${i + 1}:`) && e.includes("start")) ||
+              e.startsWith(`Row ${i + 1}: "From"`),
+          ),
+        );
+    });
+    const ok = errs.length === 0;
+    document.getElementById("key").innerHTML =
+      (ok
+        ? bands
+            .map(
+              (b, i) =>
+                `<span class="item"><span class="sw" style="background:${b.colour};border-color:${tint(b.colour, 0.35)}"></span>${esc(keyText(i))}</span>`,
+            )
+            .join("")
+        : "") +
+      `<span class="item"><span class="sw" style="background:${noInfoFill()};border-color:${noInfoStroke()}"></span>${esc(noInfoLabel)}</span>`;
+    document.getElementById("trains").innerHTML = SAMPLES.map((m, i) => {
+      const b = ok ? bandFor(m) : null;
+      const bg = b ? b.colour : noInfoFill();
+      const bd = b ? tint(b.colour, 0.35) : noInfoStroke();
+      const txt = m === null ? "no report" : m < 0 ? `${-m} early` : `${m} late`;
+      return `<div class="train"><span class="berth" style="background:${bg};border-color:${bd}">${HEADCODES[i]}</span><span>${txt}</span></div>`;
+    }).join("");
+    const t = document.getElementById("try").value;
+    const tm = t === "" ? null : Math.round(Number(t));
+    const tb = ok && tm !== null ? bandFor(tm) : null;
+    document.getElementById("tryOut").textContent = tb ? `→ ${tb.label}` : "";
+    const reports = [2, 9, 18, 26, 41];
+    document.getElementById("bar").innerHTML = ok
+      ? reports.map((m) => `<div style="flex:1;background:${bandFor(m).colour}"></div>`).join("")
+      : "";
+  }
+  function rerender() {
+    renderRows();
+    renderDerived();
+  }
+
+  document.getElementById("rows").addEventListener("input", (e) => {
+    const el = e.target;
+    if (el.id === "label-noinfo") {
+      noInfoLabel = el.value;
+      renderDerived();
+      return;
+    }
+    if (el.id === "colour-noinfo") {
+      noInfoColour = el.value;
+      rerender();
+      document.getElementById("colour-noinfo").focus();
+      return;
+    }
+    const i = Number(el.dataset.i),
+      f = el.dataset.f;
+    if (Number.isNaN(i) || !f) return;
+    if (f === "from") bands[i].from = el.value === "" ? NaN : Number(el.value);
+    else bands[i][f] = el.value;
+    if (f === "colour") {
+      el.nextElementSibling.textContent = el.value;
+      const c = contrast(el.value, "#04101f");
+      const td = el.closest("td").nextElementSibling;
+      td.textContent = `${c.toFixed(1)}:1${c < 4.5 ? " low" : ""}`;
+      td.className = `contrast ${c < 4.5 ? "low" : ""}`;
+    }
+    document.getElementById("status").textContent = "";
+    renderDerived();
+  });
+  document.getElementById("rows").addEventListener("click", (e) => {
+    if (e.target.id === "noinfo-reset") {
+      noInfoColour = null;
+      rerender();
+      return;
+    }
+    const d = e.target.closest("[data-del]");
+    if (!d) return;
+    const i = Number(d.dataset.del);
+    bands.splice(i, 1);
+    if (bands.length) bands[0].from = null;
+    rerender();
+  });
+  document.getElementById("add").addEventListener("click", () => {
+    const last = bands[bands.length - 1];
+    const from = last && Number.isInteger(last.from) ? last.from + 30 : 15;
+    bands.push({ id: `band_${Date.now()}`, from, label: `${from}+ late`, colour: "#a371f7" });
+    rerender();
+  });
+  document.getElementById("reset").addEventListener("click", () => {
+    bands = DEFAULTS.map((b) => ({ ...b }));
+    noInfoLabel = "No report";
+    noInfoColour = null;
+    rerender();
+  });
+  document.getElementById("try").addEventListener("input", renderDerived);
+  document.getElementById("save").addEventListener("click", () => {
+    document.getElementById("status").textContent =
+      "Mock: would save version 4 and recolour open maps.";
+  });
+  rerender();
+</script>

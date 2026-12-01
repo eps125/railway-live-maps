@@ -43,6 +43,14 @@ const SECTIONS: AdminSection[] = [
       "where each code has been used.",
   },
   {
+    title: "Delay colours",
+    path: "/admin/delay-colours",
+    route: "adminDelayBands",
+    description:
+      "The delay colour bands: where each starts, its name and colour, and how many there are. " +
+      "Applies to the map, playback, the key and the train panel at once.",
+  },
+  {
     title: "Audit log",
     path: "/admin/audit-log",
     route: "adminAuditLog",

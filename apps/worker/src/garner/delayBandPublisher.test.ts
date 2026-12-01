@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { BerthDelayRow } from "@railway/database";
 import { delayMessagesFor, mappedBerths } from "./delayBandPublisher.js";
 
+const LEGACY_MINUTES = { none: null, on_time: 0, minor: 15, moderate: 42, severe: 75 } as const;
+
 const row = (tdArea: string, berth: string, band: BerthDelayRow["band"]): BerthDelayRow => ({
   tdArea,
   berth,
   description: "1A01",
   runKey: "7",
   matchConfidence: "weak",
+  minutesLate: LEGACY_MINUTES[band],
   band,
   estimated: false,
 });
@@ -34,6 +37,7 @@ describe("delayMessagesFor (Milestone 82)", () => {
           elementId: "el-9",
           description: "1A01",
           band: "moderate",
+          minutesLate: 42,
           matchConfidence: "weak",
         },
       },
@@ -46,7 +50,7 @@ describe("delayMessagesFor (Milestone 82)", () => {
       [{ slug: "carlisle-psb", berthBindingIndex: { "CL|0455": "el-9" } }],
       at,
     );
-    expect(messages.map((m) => m.message.band)).toEqual(["none"]);
+    expect(messages.map((m) => [m.message.band, m.message.minutesLate])).toEqual([["none", null]]);
   });
 
   it("sends nothing for a berth no map binds", () => {

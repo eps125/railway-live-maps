@@ -52,7 +52,8 @@ import {
   type WaterElement,
 } from "@railway/map-schema";
 import type { BerthState, SignalState } from "./types.js";
-import { DELAY_BAND_COLORS, type DelayBand } from "./delayBands.js";
+import type { DelayBand } from "./delayBands.js";
+import { delayBandVar } from "./delayBandConfig.js";
 import { RunPopup } from "./RunPopup.js";
 import {
   followTrain,
@@ -104,8 +105,10 @@ export interface MapRendererProps {
   /** ADR 0017: draw signal numbers. The public map passes this only for an admin who has ticked
    * "Signal numbers"; numbers are also hidden when zoomed out too far to read them. */
   showSignalNumbers?: boolean;
-  /** Milestone 82: berths to colour by their train's TRUST lateness band (the public "Delay
-   * colours" toggle). A berth absent here keeps the normal occupied colour. */
+  /** Milestone 82: berths to colour by their train's lateness band (the public "Delay colours"
+   * toggle). ADR 0023: the value is a configured band's id; its colours come from CSS custom
+   * properties on an ancestor (`delayBandCssVars`). A berth absent here keeps the normal
+   * occupied colour (or "no information"'s, when the admin has given it one). */
   delayBands?: Record<string, DelayBand>;
   /** 2026-12-01: the "Delay colours" option itself, for the train panel — it draws delay colour
    * only while this is on. */
@@ -180,15 +183,6 @@ export function boundaryLinkUrl(
   return url;
 }
 
-/** 2026-10-30 (light-mode audit): each band's edge is a lighter tint of its fill — right on the
- * dark map, lost on the light one, which darkens it instead (`--map-delay-*-stroke`). */
-const DELAY_STROKE_TOKENS = {
-  on_time: "delayOnTimeStroke",
-  minor: "delayMinorStroke",
-  moderate: "delayModerateStroke",
-  severe: "delaySevereStroke",
-} as const satisfies Record<DelayBand, keyof typeof MAP_CSS_TOKENS>;
-
 /** 2026-10-30 (light-mode audit): a signal's green ("off") in a deeper shade on the light map,
  * where the dark theme's green is too pale to read. Still only the bound bit's state (rule 9). */
 function themedSignalColour(colour: string): string {
@@ -208,11 +202,21 @@ function berthColors(
       stroke: mapColour("berthEmptyStroke", "#2d3644"),
     };
   }
+  // ADR 0023: a configured band's colours, from CSS custom properties the map's container sets
+  // (`delayBandCssVars`), so an admin's change repaints without re-rendering a berth. Its edge is
+  // derived from the fill (lighter on the dark map, darker on the light one).
   if (delayBand) {
-    const band = DELAY_BAND_COLORS[delayBand];
-    return { fill: band.fill, stroke: mapColour(DELAY_STROKE_TOKENS[delayBand], band.stroke) };
+    return {
+      fill: `var(${delayBandVar(delayBand, "fill")}, ${mapColour("berthFill", "#3d7fc4")})`,
+      stroke: `var(${delayBandVar(delayBand, "stroke")}, ${mapColour("berthStroke", "#6aa4de")})`,
+    };
   }
-  return { fill: mapColour("berthFill", "#3d7fc4"), stroke: mapColour("berthStroke", "#6aa4de") };
+  // "No information" keeps the normal blue unless the admin gave it a colour, which the
+  // container sets only while "Delay colours" is on.
+  return {
+    fill: `var(--map-delay-noinfo-fill, ${mapColour("berthFill", "#3d7fc4")})`,
+    stroke: `var(--map-delay-noinfo-stroke, ${mapColour("berthStroke", "#6aa4de")})`,
+  };
 }
 
 /** ADR 0004 D6 / ADR 0005 E2-E3 (rev. 2026-09-08): a platform is a **filled shape**, Traksy

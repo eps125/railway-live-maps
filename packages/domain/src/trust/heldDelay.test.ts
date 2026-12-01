@@ -346,7 +346,7 @@ describe("nextRunEstimate", () => {
     lastEstimatedAt: minutes(0),
   };
 
-  it("records a change only when the band moves", () => {
+  it("records a change only when the whole minutes move (ADR 0023)", () => {
     const first = nextRunEstimate(
       null,
       { kind: "estimate", minutesLate: 16, basis: "held_in_berth" },
@@ -356,12 +356,20 @@ describe("nextRunEstimate", () => {
     expect(first.change).toMatchObject({ kind: "set", state: { band: "minor", minutesLate: 16 } });
     const same = nextRunEstimate(
       first.state,
-      { kind: "estimate", minutesLate: 20, basis: "held_in_berth" },
+      { kind: "estimate", minutesLate: 16, basis: "held_in_berth" },
       null,
-      minutes(1),
+      minutes(0.5),
     );
     expect(same.change).toBeNull();
-    expect(same.state).toMatchObject({ minutesLate: 20, lastEstimatedAt: minutes(1) });
+    expect(same.state).toMatchObject({ minutesLate: 16, lastEstimatedAt: minutes(0.5) });
+    // Same Milestone 82 band, but a configured boundary could sit at 20: the minutes are kept.
+    const later = nextRunEstimate(
+      same.state,
+      { kind: "estimate", minutesLate: 20, basis: "held_in_berth" },
+      null,
+      minutes(4),
+    );
+    expect(later.change).toMatchObject({ kind: "set", state: { band: "minor", minutesLate: 20 } });
     const worse = nextRunEstimate(
       same.state,
       { kind: "estimate", minutesLate: 31, basis: "held_in_berth" },

@@ -139,6 +139,7 @@ future) for that moment, rounded down to the whole minute, for playback.
       "elementId": "el-0455",
       "description": "6M35",
       "band": "moderate",
+      "minutesLate": 42,
       "matchConfidence": "weak",
       "estimated": true
     }
@@ -146,19 +147,45 @@ future) for that moment, rounded down to the whole minute, for playback.
 }
 ```
 
-`band` is `on_time` (under 15 min late, or early), `minor` (15–29 min late), `moderate` (30–59)
-or `severe` (60+); unlisted berths have no information (no report, or off route). Only the band is published — never
-the minutes (owner, 2026-09-29). A berth is listed only when its occupancy carries a run link
-(solid or weak; ambiguous and unmatched berths have none) and the band comes from
-`trust_delay_band_change`, recorded by `ingest-garner` as openrail-eps reports — nothing is
-computed per request from TRUST movements. `runKey` is RLM's own run id, never a TRUST or CIF id.
+ADR 0023 (2026-12-01): `minutesLate` is the train's signed minutes late (negative = early), from
+its latest TRUST report at that moment (read from the `trust_movement` mirror, following a Change
+of Identity) or the held-train estimate. The client picks the band from it with the admin's current
+configuration (`GET /api/v1/delay-bands`), so playback is always coloured with today's bands.
+`band` is Milestone 82's fixed name for the same minutes — `on_time` (under 15 min late, or
+early), `minor` (15–29), `moderate` (30–59) or `severe` (60+) — kept only for clients from before
+`minutesLate`. Unlisted berths have no information (no report, off route, or a report with no
+minutes). The minutes are public since Milestone 97c (every visitor sees them in the train panel).
+A berth is listed only when its occupancy carries a run link (solid or weak; ambiguous and
+unmatched berths have none). `runKey` is RLM's own run id, never a TRUST or CIF id.
 `description` is the headcode the band belongs to; a client colours only a berth still showing
 it. Answers are shared between viewers: 10 s live, 5 min per playback minute.
 
 Milestone 97b (docs/adr/0021): `estimated: true` (omitted otherwise) means the band is the
 held-train estimate — the train has been standing longer than its timetable allows since TRUST
 last reported — rather than a TRUST report. It's recorded by `ingest-garner` in
-`estimated_delay_band_change`, and it can only be later than TRUST says.
+`estimated_delay_band_change`, and it can only be later than TRUST says. Since ADR 0023 a row is
+recorded whenever its whole minutes change, so its minutes can be re-banded.
+
+### `GET /api/v1/delay-bands` (ADR 0023)
+
+The delay colour bands in force — public; the map, its key, playback and the train panel all draw
+from it. Open pages re-read it once a minute and when the tab comes back into view.
+
+```json
+{
+  "version": 3,
+  "bands": [
+    { "id": "on_time", "fromMinutes": null, "label": "On time", "colour": "#3fb950" },
+    { "id": "minor", "fromMinutes": 10, "label": "Minor", "colour": "#e8c93a" },
+    { "id": "severe", "fromMinutes": 45, "label": "Severe", "colour": "#dc4a3d" }
+  ],
+  "noInfo": { "label": "No report", "colour": null }
+}
+```
+
+A band covers `fromMinutes` up to the next band's `fromMinutes − 1`; the last is open-ended and the
+first (`fromMinutes: null`) has no lower bound, so it also covers early running. `noInfo.colour`
+`null` means the normal occupied-berth blue. At most 8 bands.
 
 ### `GET /api/v1/maps/{slug}/events?from=&to=&after=&limit=`
 
@@ -678,8 +705,8 @@ address, bit }`; `state` is the signal's absolute `blank` | `on` | `off`, only s
   `sequence` order (a batch's berth and signal deltas are sorted by sequence before publishing).
 - `quality.updated`
 - `delay.updated` (Milestone 82) — `{ type, eventAt, runKey, elementId, description, band,
-matchConfidence, estimated? }`, the same fields as `/delays` entries, plus `band: "none"` to take a colour
-  away. Also sent when a held train's estimated band changes or its estimate ends (Milestone 97b). Published by `ingest-garner` only when openrail-eps reports on a train currently in a
+minutesLate, matchConfidence, estimated? }`, the same fields as `/delays` entries, plus
+  `minutesLate: null` (and `band: "none"`) to take a colour away. Also sent when a held train's estimated band changes or its estimate ends (Milestone 97b). Published by `ingest-garner` only when openrail-eps reports on a train currently in a
   berth on this map — never per berth step. Absolute state, so a duplicate is harmless. It has
   **no `sequence`**: it is not part of the TD berth stream, and clients apply it without touching
   their sequence tracking. The snapshot's `state.delays` (optional; missing means none known)
@@ -861,6 +888,19 @@ startedAt, finishedAt }] }`. `status` is `queued` / `running` / `succeeded` / `f
 - `POST /api/v1/admin/maintenance/jobs/{id}/cancel` — a queued job is cancelled at once; a running
   one is asked to stop after its current area or 6-hour slice. `409 JOB_NOT_ACTIVE` if it has
   already finished.
+
+**Delay colours (ADR 0023), `admin.delay_bands`:** the delay colour bands, for the "Delay
+colours" page (`/admin/delay-colours`).
+
+- `GET /api/v1/admin/delay-bands` — `{ current, versions: [{ version, bands, noInfo, note,
+createdBy, createdAt }] }`, newest version first (at most 50).
+- `PUT /api/v1/admin/delay-bands` — `{ expectedVersion, bands, noInfo, note? }` saves the next
+  version and returns it. `expectedVersion` is the version the editor started from: `409
+VERSION_CONFLICT` (`details.currentVersion`) if someone else has saved since. `400
+VALIDATION_ERROR` with `details.errors` (the same messages the page shows) when the bands are
+  not 1–8 bands with strictly increasing whole-minute bounds from −60 to 1440, the first unbounded,
+  unique labels and ids, and `#rrggbb` colours. Every save is audited (`delay_bands.save`, with the
+  old and new bands).
 
 **Data outages (2026-10-30), `map.feed_gap_details`:** recorded feed gaps (`feed_gap`) and whether
 TD is silent right now, for the "Data outages" page (`/admin/outages`) and the unseen-outage pill

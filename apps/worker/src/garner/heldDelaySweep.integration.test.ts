@@ -205,12 +205,17 @@ describe("held-train delay sweep (Milestone 97b, integration)", () => {
 
     const shown = await findMapDelaysAt(pool, berths, now);
     expect(shown).toEqual([
-      expect.objectContaining({ runKey: train.runKey, band: "moderate", estimated: true }),
+      expect.objectContaining({
+        runKey: train.runKey,
+        minutesLate: 42,
+        band: "moderate",
+        estimated: true,
+      }),
     ]);
     const pushed = await findOpenBerthsForTrustIds(pool, [train.trustId], berths);
     expect(pushed[0]).toMatchObject({ band: "moderate", estimated: true });
 
-    // Same band next tick: nothing recorded.
+    // Same whole minutes next tick: nothing recorded (ADR 0023: a row per minute change).
     const again = await sweep.run(pool, berths, new Date(now.getTime() + 20_000));
     expect(again.changesRecorded).toBe(0);
 
@@ -236,7 +241,7 @@ describe("held-train delay sweep (Milestone 97b, integration)", () => {
     );
     expect(clearRow.rows[0]).toEqual({ band: "cleared", clear_reason: "reported_since_entry" });
     expect(await findMapDelaysAt(pool, berths, later)).toEqual([
-      expect.objectContaining({ band: "on_time", estimated: false }),
+      expect.objectContaining({ minutesLate: 12, band: "on_time", estimated: false }),
     ]);
 
     // Playback still shows the estimate for the moment it was in force.

@@ -233,8 +233,10 @@ export type RunEstimateChange =
  * One sweep step for one run. An estimate is kept per run, not per berth: a train held 108
  * minutes at Lancaster stays red as it steps into the next berth, until TRUST reports again.
  *
- *  - a new estimate sets (or updates) the run's state; a change is recorded only when the band
- *    moves, so pushes stay rare;
+ *  - a new estimate sets (or updates) the run's state; a change is recorded when its whole
+ *    minutes move (ADR 0023 — previously only when Milestone 82's fixed band moved; bands are now
+ *    configuration, picked from the minutes where they are drawn, so the minutes must be kept).
+ *    About one row a minute per held, mapped train;
  *  - "blocked" clears any estimate (TRUST has the train moving, finished or cancelled);
  *  - "none" carries an existing estimate, unless TRUST has reported since it was last produced,
  *    or it hasn't been produced for `ESTIMATE_CARRY_LIMIT_MINUTES`.
@@ -256,7 +258,10 @@ export function nextRunEstimate(
       basis: result.basis,
       lastEstimatedAt: now,
     };
-    return { state, change: previous?.band === band ? null : { kind: "set", state } };
+    return {
+      state,
+      change: previous?.minutesLate === result.minutesLate ? null : { kind: "set", state },
+    };
   }
   if (!previous) return { state: null, change: null };
   if (result.kind === "blocked") {

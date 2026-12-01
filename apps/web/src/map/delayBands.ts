@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
+import { delayBandFor, legacyMinutesForBand, type DelayBandDefinition } from "@railway/domain";
 import type { BerthDelay } from "@railway/protocol";
 import type { BerthState } from "./types.js";
 
 export type { BerthDelay };
 
-/** Milestone 82: a berth's lateness band from its train's latest TRUST report (only berths at
- * least 15 minutes late are ever listed; everything else is drawn in the normal colour). */
-export type DelayBand = BerthDelay["band"];
+/** ADR 0023: a configured delay band's id (`DelayBandDefinition.id`). The map's berths carry only
+ * this; its colours come from CSS custom properties (`delayBandCssVars`). */
+export type DelayBand = string;
 
 export interface MapDelaysResponse {
   mapSlug: string;
@@ -16,26 +17,11 @@ export interface MapDelaysResponse {
   delays: BerthDelay[];
 }
 
-/**
- * Owner-specified bands (2026-09-29): under 15 min late (or early) green, 15-29 min yellow,
- * 30-59 amber, 60+ red; no information keeps the normal occupied blue. Chosen so the dark headcode
- * text (`#04101f`) is at least as readable on each as on the existing blue (about 4.6:1): green
- * ~7.5:1, yellow ~12:1, amber ~7.7:1, red ~4.7:1. Each stroke is a lighter tint of its fill, like
- * the blue's.
- */
-export const DELAY_BAND_COLORS: Record<DelayBand, { fill: string; stroke: string }> = {
-  on_time: { fill: "#3fb950", stroke: "#7ee08f" },
-  minor: { fill: "#e8c93a", stroke: "#f5de7a" },
-  moderate: { fill: "#ec8a1c", stroke: "#f5ad5c" },
-  severe: { fill: "#dc4a3d", stroke: "#ec7b70" },
-};
-
-export const DELAY_BAND_LABELS: Record<DelayBand, string> = {
-  on_time: "0–14 min late",
-  minor: "15–29 min late",
-  moderate: "30–59 min late",
-  severe: "60+ min late",
-};
+/** ADR 0023: how late a delay entry says its train is. A server from before `minutesLate` sends
+ * only Milestone 82's band name; that band's lower bound stands in for it. */
+export function delayMinutes(delay: Pick<BerthDelay, "minutesLate" | "band">): number | null {
+  return delay.minutesLate !== undefined ? delay.minutesLate : legacyMinutesForBand(delay.band);
+}
 
 /**
  * Which drawn berth gets which band. A band is only re-stated when openrail-eps reports on the
@@ -53,6 +39,8 @@ export const DELAY_BAND_LABELS: Record<DelayBand, string> = {
 export function matchDelayBands(
   delays: ReadonlyArray<BerthDelay>,
   berths: Record<string, BerthState>,
+  /** ADR 0023: the configured bands in force; each delay's minutes are banded with these. */
+  bands: ReadonlyArray<DelayBandDefinition>,
 ): Record<string, DelayBand> {
   const result: Record<string, DelayBand> = {};
   if (delays.length === 0) return result;
@@ -72,13 +60,15 @@ export function matchDelayBands(
   }
 
   for (const delay of delays) {
+    const band = delayBandFor(bands, delayMinutes(delay));
+    if (!band) continue;
     if (berths[delay.elementId]?.description === delay.description) {
-      result[delay.elementId] = delay.band;
+      result[delay.elementId] = band.id;
       continue;
     }
     const showing = berthsShowing.get(delay.description) ?? [];
     const given = bandsFor.get(delay.description) ?? [];
-    if (showing.length === 1 && given.length === 1) result[showing[0]!] = delay.band;
+    if (showing.length === 1 && given.length === 1) result[showing[0]!] = band.id;
   }
   return result;
 }

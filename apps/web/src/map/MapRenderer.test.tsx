@@ -1491,13 +1491,17 @@ describe("MapRenderer", () => {
       />,
     );
 
+    // ADR 0023: a band's colour is a CSS custom property the map's container sets from the
+    // admin's configuration (`delayBandCssVars`); "no information" keeps the normal blue unless
+    // the container gives it a colour.
     const fills = [...container.querySelectorAll("rect")].map((r) => r.getAttribute("fill"));
+    const blue = mapColour("berthFill", "#3d7fc4");
     expect(fills).toEqual([
-      "#e8c93a",
-      "#dc4a3d",
-      mapColour("berthFill", "#3d7fc4"),
+      `var(--map-delay-minor-fill, ${blue})`,
+      `var(--map-delay-severe-fill, ${blue})`,
+      `var(--map-delay-noinfo-fill, ${blue})`,
       mapColour("berthEmptyFill", "#161d27"),
-      "#3fb950",
+      `var(--map-delay-on_time-fill, ${blue})`,
     ]);
   });
 
@@ -1539,7 +1543,9 @@ describe("MapRenderer", () => {
     expect(screen.getAllByText("1S56")).toHaveLength(1);
     const rects = container.querySelectorAll("rect");
     expect(rects[0]!.getAttribute("fill")).toBe(mapColour("berthEmptyFill", "#161d27")); // vacant
-    expect(rects[1]!.getAttribute("fill")).toBe(mapColour("berthFill", "#3d7fc4")); // occupied
+    expect(rects[1]!.getAttribute("fill")).toBe(
+      `var(--map-delay-noinfo-fill, ${mapColour("berthFill", "#3d7fc4")})`,
+    ); // occupied
 
     // Once the descriptions genuinely differ (the train has moved on from one side), both show
     // their real, distinct state — inhibition only applies to a real match.

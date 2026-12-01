@@ -12,6 +12,11 @@ import { registerPlaceRoutes } from "./routes/places.js";
 import { registerScheduleRoutes } from "./routes/schedule.js";
 import { registerVstpRoutes } from "./routes/vstp.js";
 import { registerCurrentRunRoutes } from "./routes/currentRun.js";
+import {
+  DelayBandConfigCache,
+  registerDelayBandAdminRoutes,
+  registerDelayBandRoutes,
+} from "./routes/delayBands.js";
 import { registerLiveMapRoutes } from "./routes/liveMap.js";
 import { registerEditorRoutes } from "./routes/editor/index.js";
 import { registerCreateMapRoute } from "./routes/editor/createMap.js";
@@ -111,6 +116,9 @@ export async function buildServer(config: Config): Promise<BuiltServer> {
   await registerScheduleRoutes(app, { pool });
   await registerVstpRoutes(app, { pool });
   await registerCurrentRunRoutes(app, { pool });
+  // ADR 0023: the delay colour bands in force (public), and their admin page's routes below.
+  const delayBandCache = new DelayBandConfigCache(pool);
+  await registerDelayBandRoutes(app, { pool, cache: delayBandCache });
 
   // Milestone 6: polling is the default delta source (no extra infrastructure required). When
   // LIVE_WS_REDIS_PUBSUB_ENABLED=true, a *dedicated* subscriber connection is used instead —
@@ -178,6 +186,7 @@ export async function buildServer(config: Config): Promise<BuiltServer> {
           "admin.access_codes",
           "admin.site_settings",
           "admin.audit_log",
+          "admin.delay_bands",
           "maps.manage",
         ],
         visibilityDeps,
@@ -194,6 +203,8 @@ export async function buildServer(config: Config): Promise<BuiltServer> {
       pool,
       onSettingsChanged: () => siteAccess.invalidate(),
     });
+    // ADR 0023: the delay colour bands (`admin.delay_bands`, checked per route).
+    await registerDelayBandAdminRoutes(adminScope, { pool, cache: delayBandCache });
     // Milestone 84: access codes.
     await adminScope.register(async (codesScope) => {
       codesScope.addHook("preHandler", requirePermission("admin.access_codes", visibilityDeps));

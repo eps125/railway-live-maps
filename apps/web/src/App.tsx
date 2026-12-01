@@ -11,6 +11,7 @@ import { AdminUsersPage } from "./auth/AdminUsersPage.js";
 import { TdBoundariesPage } from "./auth/TdBoundariesPage.js";
 import { AdminMaintenancePage } from "./auth/AdminMaintenancePage.js";
 import { AdminOutagesPage } from "./auth/AdminOutagesPage.js";
+import { AdminDelayBandsPage } from "./auth/AdminDelayBandsPage.js";
 import { outagePillClass, outagePillCount, useOutageSummary } from "./auth/useOutageSummary.js";
 import { AdminBerthsPage } from "./auth/AdminBerthsPage.js";
 import { BerthQueryPage } from "./auth/BerthQueryPage.js";
@@ -205,6 +206,13 @@ export function App(): JSX.Element {
         <p className="app-loading">Loading…</p>
       ) : (
         <AdminMaintenancePage />
+      );
+  } else if (route.name === "adminDelayBands") {
+    main =
+      sessionLoading || !canOpenRoute ? (
+        <p className="app-loading">Loading…</p>
+      ) : (
+        <AdminDelayBandsPage />
       );
   } else if (route.name === "adminOutages") {
     main =

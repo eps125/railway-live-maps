@@ -6109,3 +6109,45 @@ new-layout panel (`popup.new_layout`) is now:
       not whichever row `limit 1` returned.
 - The classic layout is unchanged. The bar has no distances (we hold no mileages), so it is by
   time.
+
+## Configurable delay colour bands (2026-12-01, ADR 0023)
+
+Owner request (2026-12-01): change the delay colour boundaries, and add bands, from an admin page
+without breaking history, playback or the map. Option A chosen by the owner: store minutes, pick
+the band where it is drawn, from the configuration in force now.
+
+- [x] `delayBandConfig.ts` (domain): bands as an ordered list (`fromMinutes`, `label`, `colour`;
+      the first unbounded), "no information" with its own label and optional colour, one shared
+      `validateDelayBandSettings` (1–8 bands, increasing whole-minute bounds, unique labels,
+      `#rrggbb`), `delayBandFor`, `delayBandRangeText`. Default = Milestone 82's bands.
+- [x] Migration `0065_delay_band_config.sql` (additive, re-runnable): `delay_band_config`
+      (append-only versions, version 1 seeded with the defaults) and the `admin.delay_bands`
+      permission. **Hand-apply on production** (check `schema_migrations` first); until it is
+      applied the API serves the defaults.
+- [x] Reads use minutes: `findMapDelaysAt` / `findOpenBerthsForTrustIds` read each run's latest
+      TRUST report straight from the `trust_movement` mirror (CoI followed two hops) or the
+      held-train estimate's minutes, instead of `trust_delay_band_change`. Checked on production
+      (2026-12-01): all 4,269 mapped berths in one query, 385 ms warm, of which the TRUST lookups
+      are about 20 ms; the rest is the unchanged occupancy lookup.
+- [x] The held-train sweep records an estimate row when its whole minutes change (was: when its
+      Milestone 82 band changed), so estimates can be re-banded. About one row a minute per held,
+      mapped train.
+- [x] Wire: `minutesLate` on `/delays` entries, the snapshot's `delays` and `delay.updated`
+      (optional in the schema for the rollout; `band` kept for old clients).
+- [x] `GET /api/v1/delay-bands` (public) and `GET`/`PUT /api/v1/admin/delay-bands`
+      (`admin.delay_bands`, optimistic version check, audited).
+- [x] Web: one shared config (`map/delayBandConfig.ts`), re-read every minute and on tab focus;
+      berths carry a band id and read colours from CSS custom properties on the map's container,
+      so a change repaints without re-rendering berths; edges and lateness text are derived from
+      each fill per theme. The key, the train panel's lateness, edge and journey bar, and playback
+      all use the configured bands (playback with today's bands, owner 2026-12-01).
+- [x] Admin › Delay colours (`/admin/delay-colours`): edit, add and remove bands, "no information"
+      label and colour, live validation, headcode contrast, preview, history with "Load into
+      editor".
+- [x] Tests: domain mapping and validation, held-delay minute recording, API routes, web band
+      matching, admin page, renderer and popup colours; integration tests updated for minutes
+      (run in CI).
+- Not done (owner's call later): stop writing `trust_delay_band_change` and drop `band` from the
+  wire; the projection still runs because its walk tells the push which trains just reported.
+  Estimate history from before this change keeps its old granularity (rows only at the old band
+  changes).

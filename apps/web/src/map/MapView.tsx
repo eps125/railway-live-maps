@@ -9,6 +9,7 @@ import { PLAYBACK_SPEEDS, usePlayback } from "./usePlayback.js";
 import { SClassMiniPanel } from "./SClassMiniPanel.js";
 import { DelayKey } from "./DelayKey.js";
 import { matchDelayBands, useDelayBands } from "./delayBands.js";
+import { delayBandCssVars, useDelayBandConfig } from "./delayBandConfig.js";
 import { SHORT_NOTICE } from "../notice.js";
 
 /**
@@ -27,8 +28,15 @@ function MapStage({
   showNotice: boolean;
 }): JSX.Element {
   const [keyOpen, setKeyOpen] = useState(false);
+  // ADR 0023: the configured bands' colours, as CSS custom properties the berths read — only
+  // while Delay colours is on, so "no information"'s own colour never shows otherwise.
+  const config = useDelayBandConfig();
+  const style = useMemo(
+    () => (delayColours ? delayBandCssVars(config) : undefined),
+    [delayColours, config],
+  );
   return (
-    <div className="map-page__stage">
+    <div className="map-page__stage" style={style}>
       {children}
       {showNotice ? <p className="map-page__notice">{SHORT_NOTICE}</p> : null}
       {delayColours ? (
@@ -240,10 +248,12 @@ export function MapView({
   // Live bands arrive on the map's WebSocket (snapshot + pushes when openrail-eps reports);
   // playback asks for its own moment inside PlaybackView.
   const liveBerths = state?.berths;
+  // ADR 0023: banded with the admin's current bands (a change of boundaries re-bands here).
+  const { bands: delayBandDefs } = useDelayBandConfig();
   const liveDelayBands = useMemo(
-    () => (delayColours ? matchDelayBands(delays, liveBerths ?? {}) : {}),
+    () => (delayColours ? matchDelayBands(delays, liveBerths ?? {}, delayBandDefs) : {}),
     // The live berths record is patched in place (Milestone 94): its revision says it changed.
-    [delayColours, delays, liveBerths, liveRevision],
+    [delayColours, delays, liveBerths, liveRevision, delayBandDefs],
   );
 
   function toggleDelayColours(): void {
@@ -526,9 +536,14 @@ function PlaybackView({
     );
     return () => window.clearInterval(timer);
   }, []);
-  // Milestone 82: the bands as they stood at the playback clock's minute.
+  // Milestone 82: each train's lateness as it stood at the playback clock's minute. ADR 0023
+  // (owner, 2026-12-01): banded with the bands in force *now*, so the key always matches.
   const delays = useDelayBands(slug, delayColours, pb.atIso);
-  const delayBands = useMemo(() => matchDelayBands(delays, pb.berths), [delays, pb.berths]);
+  const { bands: delayBandDefs } = useDelayBandConfig();
+  const delayBands = useMemo(
+    () => matchDelayBands(delays, pb.berths, delayBandDefs),
+    [delays, pb.berths, delayBandDefs],
+  );
   return (
     <>
       <PlaybackControls

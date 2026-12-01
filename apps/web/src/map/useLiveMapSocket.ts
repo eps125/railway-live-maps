@@ -226,13 +226,16 @@ export function useLiveMapSocket(slug: string): UseLiveMapSocketResult {
       }
       // Milestone 82: not part of the TD berth stream — no sequence, applied as it arrives.
       if (message.type === "delay.updated") {
-        const { runKey, elementId, description, band, matchConfidence } = message;
+        const { runKey, elementId, description, band, minutesLate, matchConfidence } = message;
+        // ADR 0023: no minutes means no information, which takes the colour away (a server
+        // from before `minutesLate` says so with `band: "none"`).
+        const gone = minutesLate === null || (minutesLate === undefined && band === "none");
         setDelays((current) =>
           applyDelayUpdate(
             current ?? {},
-            band === "none"
-              ? { runKey, band }
-              : { runKey, elementId, description, band, matchConfidence },
+            gone || band === "none"
+              ? { runKey, band: "none" }
+              : { runKey, elementId, description, band, minutesLate, matchConfidence },
           ),
         );
         return;

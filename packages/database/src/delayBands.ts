@@ -1,4 +1,10 @@
-import { TD_PROJECTION_VERSION, delayBandForMovement, type DelayBand } from "@railway/domain";
+import {
+  TD_PROJECTION_VERSION,
+  delayBandForMinutesLate,
+  delayBandForMovement,
+  minutesLateForMovement,
+  type DelayBand,
+} from "@railway/domain";
 import {
   advanceCheckpoint,
   ensureCheckpoint,
@@ -18,6 +24,14 @@ import { TRUST_RUN_SPAN_SQL, withinTrustRun } from "./runResolution.js";
  *    train's band changes.
  *  - `findMapDelaysAt` / `findOpenBerthsForTrustIds`: which mapped berths hold those trains, via
  *    RLM's own berth run links (berth_occupancy_run_link -> train_run -> trust_activation).
+ *
+ * ADR 0023 (2026-12-01): the readers no longer use the recorded bands. Bands became admin
+ * configuration, and `trust_delay_band_change` only has a row where Milestone 82's fixed band
+ * changed, so it can't be re-banded. They read the run's **minutes late** instead (its latest
+ * TRUST report straight from the `trust_movement` mirror, or the held-train estimate's minutes)
+ * and the band is picked from those minutes where it is drawn. The projection still runs: its
+ * walk is what tells the push which trains just reported, and its table is kept until the owner
+ * decides otherwise.
  */
 
 /** Same partition-pruning bound as `currentRun.ts`'s `HISTORICAL_OCCUPANCY_LOOKBACK`: an
@@ -210,7 +224,7 @@ export async function projectTrustDelayBands(
   return { movementsRead: batch.rows.length, changesRecorded, touched: [...current.values()] };
 }
 
-/** A berth whose occupancy is linked to a run, with that run's band. */
+/** A berth whose occupancy is linked to a run, with how late that run is. */
 export interface BerthDelayRow {
   tdArea: string;
   berth: string;
@@ -218,8 +232,13 @@ export interface BerthDelayRow {
   /** RLM `train_run.id` — the public key for the run (never a TRUST/CIF id). */
   runKey: string;
   matchConfidence: "solid" | "weak";
+  /** ADR 0023: signed minutes late (negative = early); null = no information. */
+  minutesLate: number | null;
+  /** Milestone 82's fixed band for `minutesLate`, only for clients that predate `minutesLate` on
+   * the wire (the ADR 0023 rollout). Nothing new reads it. */
   band: DelayBand;
-  /** Milestone 97b (docs/adr/0021): `band` is the held-train estimate, not a TRUST report. */
+  /** Milestone 97b (docs/adr/0021): `minutesLate` is the held-train estimate, not a TRUST
+   * report. */
   estimated: boolean;
 }
 
@@ -229,41 +248,93 @@ interface BerthDelaySqlRow {
   description: string;
   run_key: string;
   match_confidence: "solid" | "weak";
-  band: DelayBand;
-  estimated: boolean;
+  estimate_minutes: number | null;
+  timetable_variation: number | null;
+  flags: number | null;
+  has_report: boolean;
 }
 
-function toBerthDelayRow(row: BerthDelaySqlRow): BerthDelayRow {
+/** Exported for tests. */
+export function toBerthDelayRow(row: BerthDelaySqlRow): BerthDelayRow {
+  const estimated = row.estimate_minutes !== null;
+  const minutesLate = estimated
+    ? row.estimate_minutes
+    : row.has_report
+      ? minutesLateForMovement(row.timetable_variation, row.flags)
+      : null;
   return {
     tdArea: row.td_area,
     berth: row.berth_code,
     description: row.description,
     runKey: row.run_key,
     matchConfidence: row.match_confidence,
-    band: row.band,
-    estimated: row.estimated,
+    minutesLate,
+    band: delayBandForMinutesLate(minutesLate),
+    estimated,
   };
 }
 
+/**
+ * SQL (ADR 0023): for the run activated as `a.trust_id` / `a.created`, its latest TRUST report at
+ * or before `at` (a timestamptz expression, or null for "latest"), joined as `t`, read from the
+ * mirror. Follows a Change of Identity up to two hops (reports after a CoI arrive under the new
+ * id; real chains are one hop), looking each id up on its own so every lookup is one short walk
+ * down `trust_movement_trust_id_idx`. Same "latest report" order as the band projection's walk.
+ */
+function latestReport(at: string | null): string {
+  const upTo = at === null ? "" : `and m.actual_timestamp <= ${at}`;
+  return `left join lateral (
+       select m.timetable_variation, m.flags, true as present
+       from (
+         select a.trust_id as tid
+         union
+         select c1.new_trust_id from trust_changeid c1
+          where c1.trust_id = a.trust_id and ${withinTrustRun("c1.created", "a.created")}
+         union
+         select c2.new_trust_id from trust_changeid c1
+           join trust_changeid c2 on c2.trust_id = c1.new_trust_id
+          where c1.trust_id = a.trust_id and ${withinTrustRun("c1.created", "a.created")}
+            and ${withinTrustRun("c2.created", "a.created")}
+       ) ids
+       cross join lateral (
+         select m.timetable_variation, m.flags, m.actual_timestamp, m.created, m.id
+         from trust_movement m
+         where m.trust_id = ids.tid and m.actual_timestamp is not null ${upTo}
+           and ${withinTrustRun("m.actual_timestamp", "a.created")}
+         order by m.actual_timestamp desc, m.created desc, m.id desc
+         limit 1
+       ) m
+       order by m.actual_timestamp desc, m.created desc, m.id desc
+       limit 1
+     ) t on true`;
+}
+
 /** SQL: the estimate in force at `at` (a timestamptz expression) for the run activated as
- * `a.trust_id` / `a.created` — joined as `e`; `e.band` is null when there is none or it was
- * cleared. Milestone 97b (docs/adr/0021). */
+ * `a.trust_id` / `a.created` — joined as `e`; `e.minutes_late` is null when there is none or it
+ * was cleared. Milestone 97b (docs/adr/0021); its minutes rather than its band since ADR 0023. */
 function estimateInForce(at: string): string {
   return `left join lateral (
-       select e.band from estimated_delay_band_change e
+       select e.band, e.minutes_late from estimated_delay_band_change e
        where e.trust_id = a.trust_id and e.effective_at <= ${at}
          and ${withinTrustRun("e.effective_at", "a.created")}
        order by e.effective_at desc, e.id desc limit 1
      ) e0 on true
-     left join lateral (select nullif(e0.band, 'cleared') as band) e on true`;
+     left join lateral (
+       select case when e0.band = 'cleared' then null else e0.minutes_late end as minutes_late
+     ) e on true`;
 }
 
+/** The columns `toBerthDelayRow` reads (ADR 0023). */
+const DELAY_COLUMNS = `runs.td_area, runs.berth_code, runs.description, runs.run_id::text as run_key,
+            runs.match_confidence, e.minutes_late as estimate_minutes,
+            t.timetable_variation, t.flags, coalesce(t.present, false) as has_report`;
+
 /**
- * Every banded berth among `berths` at `at` (now for the live map, the playback clock
- * otherwise). A berth is included only when the occupancy covering `at` carries a run link
- * (solid or weak — owner, 2026-09-29; ambiguous/unmatched berths have none, so nothing is
- * guessed, CLAUDE.md rule 7), the run's schedule was activated on its traffic day (rule 6), and
- * that train's band in force at `at` is not `none`.
+ * Every berth among `berths` at `at` (now for the live map, the playback clock otherwise) whose
+ * train's lateness is known. A berth is included only when the occupancy covering `at` carries a
+ * run link (solid or weak — owner, 2026-09-29; ambiguous/unmatched berths have none, so nothing
+ * is guessed, CLAUDE.md rule 7), the run's schedule was activated on its traffic day (rule 6),
+ * and at `at` it has a held-train estimate or a TRUST report that gives minutes.
  *
  * Query shape checked with EXPLAIN ANALYZE on production (2026-09-29): each berth's occupancy is
  * the latest one that started at or before `at` (one index entry per berth), checked for still
@@ -301,9 +372,7 @@ export async function findMapDelaysAt(
        join train_run r on r.id = l.train_run_id
        where r.superseded_by is null and r.cif_schedule_id is not null
      )
-     select runs.td_area, runs.berth_code, runs.description, runs.run_id::text as run_key,
-            runs.match_confidence, coalesce(e.band, b.band) as band,
-            e.band is not null as estimated
+     select ${DELAY_COLUMNS}
      from runs
      cross join lateral (
        select ta.trust_id, ta.created from trust_activation ta
@@ -312,15 +381,9 @@ export async function findMapDelaysAt(
          and ta.created <= $4::timestamptz
        order by ta.created desc limit 1
      ) a
-     left join lateral (
-       -- This run's bands only: the same trust id a month earlier was another train.
-       select c.band from trust_delay_band_change c
-       where c.trust_id = a.trust_id and c.effective_at <= $4::timestamptz
-         and ${withinTrustRun("c.effective_at", "a.created")}
-       order by c.effective_at desc, c.id desc limit 1
-     ) b on true
      ${estimateInForce("$4::timestamptz")}
-     where coalesce(e.band, b.band, 'none') <> 'none'`,
+     ${latestReport("$4::timestamptz")}
+     where e.minutes_late is not null or t.present`,
     [
       berths.map((b) => b.tdArea),
       berths.map((b) => b.berth),
@@ -329,7 +392,7 @@ export async function findMapDelaysAt(
       OCCUPANCY_LOOKBACK,
     ],
   );
-  return result.rows.map(toBerthDelayRow);
+  return result.rows.map(toBerthDelayRow).filter((row) => row.minutesLate !== null);
 }
 
 /**
@@ -337,7 +400,7 @@ export async function findMapDelaysAt(
  * is one of `trustIds` — the push side: after a batch of new TRUST reports, which berths to
  * re-colour. A run is matched to an activation by the same rule `findMapDelaysAt` uses (the
  * latest activation of its schedule since its traffic day began), so push and snapshot always
- * agree. `band` is the band as of now, `none` included (a push may need to take a colour away).
+ * agree. `minutesLate` is as of now, null included (a push may need to take a colour away).
  *
  * Starts from the berths, not the trains (checked on production, 2026-09-29): only the few
  * dozen currently occupied mapped berths are looked at (13-364 ms for all 582 mapped berths).
@@ -380,9 +443,7 @@ export async function findOpenBerthsForTrustIds(
        join train_run r on r.id = l.train_run_id
        where r.superseded_by is null and r.cif_schedule_id is not null
      )
-     select runs.td_area, runs.berth_code, runs.description, runs.run_id::text as run_key,
-            runs.match_confidence, a.trust_id, coalesce(e.band, b.band, 'none') as band,
-            e.band is not null as estimated
+     select ${DELAY_COLUMNS}, a.trust_id
      from runs
      cross join lateral (
        select ta.trust_id, ta.created from trust_activation ta
@@ -390,12 +451,8 @@ export async function findOpenBerthsForTrustIds(
          and ta.created >= (runs.traffic_day)::timestamp at time zone 'Europe/London'
        order by ta.created desc limit 1
      ) a
-     left join lateral (
-       select c.band from trust_delay_band_change c
-       where c.trust_id = a.trust_id and ${withinTrustRun("c.effective_at", "a.created")}
-       order by c.effective_at desc, c.id desc limit 1
-     ) b on true
      ${estimateInForce("now()")}
+     ${latestReport(null)}
      where a.trust_id = any($1::text[])`,
     [
       trustIds,

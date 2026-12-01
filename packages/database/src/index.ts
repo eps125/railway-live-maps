@@ -229,6 +229,13 @@ export {
   type DelayBandProjectionResult,
 } from "./delayBands.js";
 export {
+  getCurrentDelayBandConfig,
+  listDelayBandConfigVersions,
+  saveDelayBandConfig,
+  DelayBandVersionConflictError,
+  type DelayBandConfigVersion,
+} from "./delayBandConfig.js";
+export {
   findHeldTrainCandidates,
   loadRunTrustStates,
   loadScheduleLocations,

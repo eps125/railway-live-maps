@@ -53,7 +53,11 @@ export const TrtsStateSchema = z.object({
 /** Milestone 82: a train's lateness band from its latest TRUST report — never a prediction.
  * `on_time` is under 15 min late or early; `minor` 15-29, `moderate` 30-59, `severe` 60+.
  * `none` (no information: no report, or off route) is only ever sent in a `delay.updated`, to
- * take a colour away; a snapshot simply omits those berths. */
+ * take a colour away; a snapshot simply omits those berths.
+ *
+ * ADR 0023: these fixed names are kept on the wire only for clients from before `minutesLate`.
+ * The bands drawn are admin configuration (`GET /api/v1/delay-bands`), picked from
+ * `minutesLate` in the browser. */
 export const DelayBandSchema = z.enum(["none", "on_time", "minor", "moderate", "severe"]);
 
 /** Milestone 82: one berth coloured by delay. `runKey` identifies the run (RLM's own
@@ -67,6 +71,10 @@ export const BerthDelaySchema = z.object({
   elementId: z.string(),
   description: z.string(),
   band: DelayBandSchema.exclude(["none"]),
+  /** ADR 0023: signed minutes late (negative = early); null = no information. The browser picks
+   * the band from these. Optional only for the rollout (a server from before it); a client then
+   * falls back to `band`. */
+  minutesLate: z.number().int().nullable().optional(),
   matchConfidence: z.enum(["solid", "weak"]),
   /** Milestone 97b (docs/adr/0021): the band is the held-train estimate, not a TRUST report.
    * Optional so older clients and servers keep working; missing means a TRUST band. */
@@ -201,6 +209,8 @@ export const DelayUpdatedMessageSchema = z.object({
   elementId: z.string(),
   description: z.string(),
   band: DelayBandSchema,
+  /** ADR 0023: see `BerthDelaySchema.minutesLate`; null (no information) takes a colour away. */
+  minutesLate: z.number().int().nullable().optional(),
   matchConfidence: z.enum(["solid", "weak"]),
   /** Milestone 97b: see `BerthDelaySchema.estimated`. */
   estimated: z.boolean().optional(),

@@ -388,7 +388,7 @@ describe("map routes", () => {
             rows: [mapVersionRow({ id: "delays-1", compiled_runtime_bundle: bundleWithTwoBerths })],
           };
         }
-        if (text.includes("from trust_delay_band_change")) {
+        if (text.includes("from trust_movement m")) {
           delayQueryValues = values;
           return {
             rows: [
@@ -398,7 +398,10 @@ describe("map routes", () => {
                 description: "1S99",
                 run_key: "41",
                 match_confidence: "weak",
-                band: "moderate",
+                estimate_minutes: null,
+                timetable_variation: 42,
+                flags: 2 << 3, // late
+                has_report: true,
               },
               // A berth not bound on this map is ignored rather than invented an element for.
               {
@@ -407,7 +410,10 @@ describe("map routes", () => {
                 description: "5Z99",
                 run_key: "42",
                 match_confidence: "solid",
-                band: "severe",
+                estimate_minutes: 75,
+                timetable_variation: null,
+                flags: null,
+                has_report: false,
               },
             ],
           };
@@ -429,6 +435,7 @@ describe("map routes", () => {
           elementId: "berth-1",
           description: "1S99",
           band: "moderate",
+          minutesLate: 42,
           matchConfidence: "weak",
         },
       ]);
@@ -458,7 +465,7 @@ describe("map routes", () => {
             rows: [mapVersionRow({ id: "delays-2", compiled_runtime_bundle: bundleWithTwoBerths })],
           };
         }
-        if (text.includes("from trust_delay_band_change")) {
+        if (text.includes("from trust_movement m")) {
           delayQueries += 1;
           return { rows: [] };
         }
@@ -479,7 +486,7 @@ describe("map routes", () => {
             rows: [mapVersionRow({ id: "delays-3", compiled_runtime_bundle: bundleWithTwoBerths })],
           };
         }
-        if (text.includes("from trust_delay_band_change")) {
+        if (text.includes("from trust_movement m")) {
           asked.push(values?.[3]);
           return { rows: [] };
         }

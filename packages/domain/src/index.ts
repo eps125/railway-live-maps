@@ -229,8 +229,27 @@ export {
 export {
   delayBandForMinutesLate,
   delayBandForMovement,
+  legacyMinutesForBand,
+  minutesLateForMovement,
   type DelayBand,
 } from "./trust/delayBand.js";
+export {
+  DEFAULT_DELAY_BAND_CONFIG,
+  DEFAULT_DELAY_BAND_SETTINGS,
+  MAX_BAND_FROM_MINUTES,
+  MAX_BAND_LABEL_LENGTH,
+  MAX_DELAY_BANDS,
+  MIN_BAND_FROM_MINUTES,
+  delayBandConfigFromStored,
+  delayBandFor,
+  delayBandRangeText,
+  validateDelayBandSettings,
+  type DelayBandConfig,
+  type DelayBandDefinition,
+  type DelayBandNoInfo,
+  type DelayBandSettings,
+  type DelayBandValidation,
+} from "./trust/delayBandConfig.js";
 export {
   TRUST_NORMALIZATION_VERSION,
   TRUST_PROJECTION_NAME,

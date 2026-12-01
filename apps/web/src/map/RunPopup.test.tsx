@@ -1845,7 +1845,7 @@ describe("RunPopup final design (2026-12-01)", () => {
       "style",
       expect.stringContaining("background"),
     );
-    expect(screen.getByLabelText("Delay")).not.toHaveClass("run-popup__lateness--minor");
+    expect(screen.getByLabelText("Delay").getAttribute("style")).toBeNull();
     off.unmount();
 
     const on = show(y63(18, "minor"), true);
@@ -1855,7 +1855,8 @@ describe("RunPopup final design (2026-12-01)", () => {
       "style",
       expect.stringContaining("background"),
     );
-    expect(screen.getByLabelText("Delay")).toHaveClass("run-popup__lateness--minor");
+    // ADR 0023: in the configured band's colour (the default "minor" yellow here).
+    expect(screen.getByLabelText("Delay").getAttribute("style")).toContain("#e8c93a");
   });
 
   it("marks only intermediate calls on the bar, and puts no names or marker on it", async () => {

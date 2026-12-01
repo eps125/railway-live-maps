@@ -54,6 +54,7 @@ afterAll(async () => {
   await pool.end();
 });
 
+const EARLY = 0 << 3;
 const LATE = 2 << 3;
 const ON_TIME = 1 << 3;
 const OFF_ROUTE = 3 << 3;
@@ -100,7 +101,7 @@ async function bandHistory(trustId: string): Promise<Array<{ band: string; minut
   }));
 }
 
-async function seedMovement(trustId: string, at: Date, minutes: number, flags: number) {
+async function seedMovement(trustId: string, at: Date, minutes: number | null, flags: number) {
   await pool.query(
     `insert into trust_movement (trust_id, created, loc_stanox, actual_timestamp, timetable_variation, flags)
      values ($1, $2, $3, $2, $4, $5)`,
@@ -300,11 +301,12 @@ describe("trust delay bands (Milestone 82, integration)", () => {
         description: "1A03",
         runKey,
         matchConfidence: "weak",
+        minutesLate: 20,
         band: "minor",
         estimated: false,
       },
     ]);
-    expect((await at(22)).map((row) => row.band)).toEqual(["severe"]);
+    expect((await at(22)).map((row) => [row.minutesLate, row.band])).toEqual([[65, "severe"]]);
     expect(await at(10)).toEqual([]); // the train had left the berth
   });
 
@@ -428,11 +430,13 @@ describe("trust delay bands (Milestone 82, integration)", () => {
        values ($1, 'severe', now() - interval '30 days', $2)`,
       [trustId, -Math.floor(Math.random() * 1e12)],
     );
+    // ADR 0023: the minutes are read from the mirror now — last month's report there too.
+    await seedMovement(trustId, new Date(now - 30 * 24 * 60 * MINUTE), 61, LATE);
 
     const berths = [{ tdArea: area, berth: "0007" }];
     expect(await findMapDelaysAt(pool, berths, new Date(now))).toEqual([]);
     const pushed = await findOpenBerthsForTrustIds(pool, [trustId], berths);
-    expect(pushed.map((row) => row.band)).toEqual(["none"]);
+    expect(pushed.map((row) => [row.minutesLate, row.band])).toEqual([[null, "none"]]);
   });
 
   it("colours an on-time train green, and leaves unlinked or off-route berths alone", async () => {
@@ -460,6 +464,7 @@ describe("trust delay bands (Milestone 82, integration)", () => {
       description: "1A05",
       runKey,
       matchConfidence: "solid",
+      minutesLate: 14,
       band: "on_time",
       estimated: false,
     };
@@ -474,7 +479,39 @@ describe("trust delay bands (Milestone 82, integration)", () => {
     await catchUp();
     expect(await findMapDelaysAt(pool, berths, new Date())).toEqual([]);
     expect(await findOpenBerthsForTrustIds(pool, [trustId], berths)).toEqual([
-      { trustId, ...onTime, band: "none" },
+      { trustId, ...onTime, minutesLate: null, band: "none" },
     ]);
+  });
+
+  it("reads minutes reported under a new id after a Change of Identity (ADR 0023)", async () => {
+    const area = uniqueArea();
+    const now = Date.now();
+    const occupancy = await seedOccupancy(area, "0017", "1A17", new Date(now - 5 * MINUTE), null);
+    const { trustId } = await seedLinkedRun(
+      occupancy,
+      area,
+      "0017",
+      "solid",
+      new Date(now - 60 * MINUTE),
+    );
+    const renamed = newTrustId();
+    await pool.query(
+      `insert into trust_changeid (trust_id, created, new_trust_id) values ($1, $2, $3)`,
+      [trustId, new Date(now - 30 * MINUTE), renamed],
+    );
+    await seedMovement(trustId, new Date(now - 40 * MINUTE), 8, LATE);
+    await seedMovement(renamed, new Date(now - 4 * MINUTE), 23, LATE);
+    await seedMovement(trustId, new Date(now - 2 * MINUTE), 6, EARLY); // the newest report wins
+
+    const berths = [{ tdArea: area, berth: "0017" }];
+    expect((await findMapDelaysAt(pool, berths, new Date())).map((r) => r.minutesLate)).toEqual([
+      -6,
+    ]);
+    expect(
+      (await findMapDelaysAt(pool, berths, new Date(now - 3 * MINUTE))).map((r) => r.minutesLate),
+    ).toEqual([23]);
+    // A late report without its minutes says nothing about how late: no colour.
+    await seedMovement(renamed, new Date(now - MINUTE), null, LATE);
+    expect(await findMapDelaysAt(pool, berths, new Date())).toEqual([]);
   });
 });

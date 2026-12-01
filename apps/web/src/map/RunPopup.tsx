@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { DELAY_BAND_COLORS } from "./delayBands.js";
+import { delayBandFor } from "@railway/domain";
+import { delayStroke, delayTextColour, useDelayBandConfig } from "./delayBandConfig.js";
 import type { FollowResult } from "./followTrain.js";
 import { useCan } from "../auth/permissions.js";
 
@@ -348,10 +349,14 @@ function journeyReportSentence(row: JourneyRow, namePlace: boolean): string | nu
  * text beside where the train is, rather than a coloured pill; 2026-12-01: in its band's colour
  * only while the map's Delay colours option is on. */
 function Lateness({ delay, coloured }: { delay: PopupDelay; coloured: boolean }): JSX.Element {
+  const { bands } = useDelayBandConfig();
   const headline = lateness(delay.minutesLate) ?? "No delay information";
+  // ADR 0023: the band from the admin's current configuration, picked from the minutes.
+  const band = coloured ? delayBandFor(bands, delay.minutesLate) : null;
   return (
     <span
-      className={`run-popup__lateness${coloured ? ` run-popup__lateness--${delay.band}` : ""}`}
+      className="run-popup__lateness"
+      style={band ? { color: delayTextColour(band.colour) } : undefined}
       aria-label="Delay"
     >
       {delay.estimated ? <strong>Estimated</strong> : null}
@@ -536,14 +541,6 @@ export function variation(minutes: number): string {
   return minutes > 0 ? `+${minutes}` : `−${-minutes}`;
 }
 
-/** The delay band a lateness falls in — the same bands the map's Delay colours use. */
-function bandFor(minutes: number): Exclude<PopupDelay["band"], "none"> {
-  if (minutes >= 60) return "severe";
-  if (minutes >= 30) return "moderate";
-  if (minutes >= 15) return "minor";
-  return "on_time";
-}
-
 /**
  * 2026-12-01 (train panel redesign, round five, owner's pick "G4"): how far through its journey
  * the train is, 0–1, by booked time. Standing at a stop it is at that stop's booked arrival;
@@ -595,6 +592,9 @@ function JourneyStrip({
   delayColours: boolean;
   currentLate: number | null;
 }): JSX.Element {
+  // ADR 0023: the same configured bands the map's Delay colours use.
+  const { bands } = useDelayBandConfig();
+  const colourFor = (minutes: number) => delayBandFor(bands, minutes)?.colour ?? null;
   const start = rowMinutes(rows[0]!)!;
   const end = rowMinutes(rows[rows.length - 1]!, "arrival")!;
   const pct = (row: JourneyRow) => {
@@ -610,11 +610,11 @@ function JourneyStrip({
       const p = pct(row);
       if (late === null || late === undefined || p === null) continue;
       const to = Math.min(p, head);
-      if (to > from) fills.push({ from, to, colour: DELAY_BAND_COLORS[bandFor(late)].fill });
+      if (to > from) fills.push({ from, to, colour: colourFor(late) });
       from = Math.max(from, to);
     }
     if (head > from) {
-      fills.push({ from, to: head, colour: DELAY_BAND_COLORS[bandFor(currentLate ?? 0)].fill });
+      fills.push({ from, to: head, colour: colourFor(currentLate ?? 0) });
     }
   } else {
     fills.push({ from: 0, to: head, colour: null });
@@ -1180,8 +1180,10 @@ function TrainCard({
   const units = data.unitAllocation ?? [];
   const currentLate =
     data.delay?.minutesLate ?? effective?.latestMovement?.variationMinutes ?? null;
-  const band = data.delay?.band && data.delay.band !== "none" ? data.delay.band : null;
-  const edgeColour = delayColours && band ? DELAY_BAND_COLORS[band].fill : null;
+  const { bands } = useDelayBandConfig();
+  const edgeColour = delayColours
+    ? (delayBandFor(bands, data.delay?.minutesLate)?.colour ?? null)
+    : null;
 
   const rows = effective?.locations ? journeyRows(effective.locations) : [];
   let lastReported = -1;
@@ -1318,9 +1320,11 @@ function TrainCard({
 /** Milestone 97c (docs/adr/0021): the delay line every visitor sees, marked when estimated —
  * the original popup layout (viewers without `popup.new_layout`). */
 function ClassicDelayLine({ delay }: { delay: PopupDelay | null | undefined }): JSX.Element | null {
+  const { bands } = useDelayBandConfig();
   if (!delay) return null;
   const headline = lateness(delay.minutesLate) ?? "No delay information";
-  const colours = delay.band === "none" ? null : DELAY_BAND_COLORS[delay.band];
+  const band = delayBandFor(bands, delay.minutesLate);
+  const colours = band ? { fill: band.colour, stroke: delayStroke(band.colour) } : null;
   let detail: string | null = null;
   if (delay.estimated && delay.estimate) {
     const since = hhmm(delay.estimate.standingSince);

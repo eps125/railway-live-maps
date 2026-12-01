@@ -1,5 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { delayBandFor } from "@railway/domain";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { delayBandFor, type DelayBandDefinition } from "@railway/domain";
 import { delayStroke, delayTextColour, useDelayBandConfig } from "./delayBandConfig.js";
 import type { FollowResult } from "./followTrain.js";
 import { useCan } from "../auth/permissions.js";
@@ -535,6 +535,20 @@ function londonMinutes(ms: number): number {
   return part("hour") * 60 + part("minute") + new Date(ms).getUTCSeconds() / 60;
 }
 
+/**
+ * 2026-12-01 (owner): an actual, expected or variation figure in its delay band's colour — the
+ * same configured bands as the map's Delay colours (ADR 0023), so 5 late is green under the
+ * default bands, not red just for being late. Undefined (the plain text colour) when nothing says
+ * how late.
+ */
+function lateColour(
+  bands: ReadonlyArray<DelayBandDefinition>,
+  minutes: number | null | undefined,
+): CSSProperties | undefined {
+  const band = delayBandFor(bands, minutes);
+  return band ? { color: delayTextColour(band.colour) } : undefined;
+}
+
 /** 2026-12-01 (owner): variation as the railway writes it — "+18", "RT" for right time, "−1". */
 export function variation(minutes: number): string {
   if (minutes === 0) return "RT";
@@ -716,6 +730,7 @@ function JourneyList({
   /** The platform the map shows the train standing at, for its stop's row (beats the booking). */
   herePlatform?: string | null;
 }): JSX.Element | null {
+  const { bands } = useDelayBandConfig();
   const callCount = rows.filter((row) => row.isCall).length;
   const [showPasses, setShowPasses] = useState(callCount < 6);
   const [showEarlier, setShowEarlier] = useState(false);
@@ -773,19 +788,38 @@ function JourneyList({
     if (report) {
       const late = report.minutesLate;
       const cls = late !== null && late > 0 ? "run-popup__late" : "run-popup__ontime";
-      actual = <span className={cls}>{hhmm(report.actual)}</span>;
-      if (late !== null) varText = <span className={cls}>{variation(late)}</span>;
+      const style = lateColour(bands, late);
+      actual = (
+        <span className={cls} style={style}>
+          {hhmm(report.actual)}
+        </span>
+      );
+      if (late !== null) {
+        varText = (
+          <span className={cls} style={style}>
+            {variation(late)}
+          </span>
+        );
+      }
     } else if (ahead && hasRunning) {
       const booked = bookedMinutes(bookedRaw);
       if (forecastLate > 0 && booked !== null) {
         showedExpected = true;
         actual = (
-          <span className="run-popup__expected" title="Expected, if the current delay holds">
+          <span
+            className="run-popup__expected"
+            style={lateColour(bands, forecastLate)}
+            title="Expected, if the current delay holds"
+          >
             {minutesToClock(booked + forecastLate)}
           </span>
         );
       }
-      varText = <span className="run-popup__expected">{variation(Math.max(forecastLate, 0))}</span>;
+      varText = (
+        <span className="run-popup__expected" style={lateColour(bands, Math.max(forecastLate, 0))}>
+          {variation(Math.max(forecastLate, 0))}
+        </span>
+      );
     }
     const isHere = row.index === atIndex;
     const bookedPlatform = cleanPlatform(row.loc.platform);
@@ -1128,13 +1162,17 @@ function endTime(
   booked: string | null,
   report: LocationRunningReport | null,
   expectedLate: number | null,
+  bands: ReadonlyArray<DelayBandDefinition>,
 ): ReactNode {
   const time = formatTime(booked);
   if (report && report.minutesLate !== null && report.minutesLate !== 0) {
     const cls = report.minutesLate > 0 ? "run-popup__late" : "run-popup__ontime";
     return (
       <>
-        {time} <span className={cls}>act {hhmm(report.actual)}</span>
+        {time}{" "}
+        <span className={cls} style={lateColour(bands, report.minutesLate)}>
+          act {hhmm(report.actual)}
+        </span>
       </>
     );
   }
@@ -1142,7 +1180,10 @@ function endTime(
   if (!report && expectedLate !== null && expectedLate > 0 && minutes !== null) {
     return (
       <>
-        {time} <span className="run-popup__late">exp {minutesToClock(minutes + expectedLate)}</span>
+        {time}{" "}
+        <span className="run-popup__late" style={lateColour(bands, expectedLate)}>
+          exp {minutesToClock(minutes + expectedLate)}
+        </span>
       </>
     );
   }
@@ -1243,7 +1284,7 @@ function TrainCard({
                 {placeName(effective?.originTiploc, effective?.originName)}
               </div>
               <div className="run-popup__end-time">
-                {endTime(originRow?.booked ?? null, originRow?.report ?? null, null)}
+                {endTime(originRow?.booked ?? null, originRow?.report ?? null, null, bands)}
               </div>
             </div>
             <div className="run-popup__end--to">
@@ -1251,7 +1292,7 @@ function TrainCard({
                 {placeName(effective?.destinationTiploc, effective?.destinationName)}
               </div>
               <div className="run-popup__end-time">
-                {endTime(destRow?.booked ?? null, destRow?.report ?? null, currentLate)}
+                {endTime(destRow?.booked ?? null, destRow?.report ?? null, currentLate, bands)}
               </div>
             </div>
           </div>

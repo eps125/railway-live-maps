@@ -1873,8 +1873,11 @@ button.map-page__mode:hover {
   color: var(--color-success);
 }
 
+/* 2026-12-01 (owner): coloured by delay band like actual times; italic keeps an expected time
+ * apart from a reported one. The muted colour is only for when nothing says how late. */
 .run-popup__expected {
   color: var(--color-text-muted);
+  font-style: italic;
 }
 
 .run-popup__now {

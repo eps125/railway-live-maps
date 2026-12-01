@@ -1366,6 +1366,9 @@ describe("RunPopup journey timeline", () => {
     // The origin with its booked time; it left 8 late, so its actual time too.
     expect(screen.getByText("Wigan North Western")).toHaveClass("run-popup__place");
     expect(screen.getByText("act 12:22")).toHaveClass("run-popup__late");
+    // 2026-12-01 (owner): coloured by its delay band, not red for any lateness — 8 late is in
+    // the default "On time" band, so green.
+    expect(screen.getByText("act 12:22").getAttribute("style")).toContain("#3fb950");
   });
 
   it("shows booked times only when the API sends no TRUST times", async () => {
@@ -1835,6 +1838,12 @@ describe("RunPopup final design (2026-12-01)", () => {
   it("expects the destination late when the train is running late", async () => {
     show(y63(18, "minor"), false);
     expect(await screen.findByText("exp 13:18")).toHaveClass("run-popup__late");
+    // 2026-12-01 (owner): 18 late is the default "Minor" band, so yellow — in the header's exp
+    // time and in the journey's expected times and variations alike.
+    expect(screen.getByText("exp 13:18").getAttribute("style")).toContain("#e8c93a");
+    for (const el of screen.getAllByText("+18")) {
+      expect(el.getAttribute("style")).toContain("#e8c93a");
+    }
   });
 
   it("draws delay colour (top edge, bar, lateness) only while Delay colours is on", async () => {

@@ -6147,6 +6147,10 @@ the band where it is drawn, from the configuration in force now.
 - [x] Tests: domain mapping and validation, held-delay minute recording, API routes, web band
       matching, admin page, renderer and popup colours; integration tests updated for minutes
       (run in CI).
+- [x] 2026-12-01 (owner, later): the train panel's act/exp times (header and journey) and the
+      Var column are coloured by their configured delay band, not red for any lateness (5 late is
+      green under the default bands); expected times are italic to keep them apart from reported
+      ones.
 - Not done (owner's call later): stop writing `trust_delay_band_change` and drop `band` from the
   wire; the projection still runs because its walk tells the push which trains just reported.
   Estimate history from before this change keeps its old granularity (rows only at the old band

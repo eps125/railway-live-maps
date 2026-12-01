@@ -225,6 +225,9 @@ export interface RunPopupProps {
   /** 2026-11-30: TIPLOC of the station whose platform the train's berth is drawn against, if any
    * (`platformStationTiploc`) — the train is then "at" that station, not "near" it. */
   platformTiploc?: string | null;
+  /** 2026-12-01: the map's Delay colours option. The new layout draws delay colour (its top edge,
+   * the journey bar, the lateness) only while it is on. */
+  delayColours?: boolean;
   onClose: () => void;
 }
 
@@ -340,11 +343,15 @@ function journeyReportSentence(row: JourneyRow, namePlace: boolean): string | nu
 }
 
 /** Milestone 97c (docs/adr/0021): how late the train is, marked when estimated. 2026-11-30: plain
- * text in its band's colour, beside where the train is, rather than a coloured pill. */
-function Lateness({ delay }: { delay: PopupDelay }): JSX.Element {
+ * text beside where the train is, rather than a coloured pill; 2026-12-01: in its band's colour
+ * only while the map's Delay colours option is on. */
+function Lateness({ delay, coloured }: { delay: PopupDelay; coloured: boolean }): JSX.Element {
   const headline = lateness(delay.minutesLate) ?? "No delay information";
   return (
-    <span className={`run-popup__lateness run-popup__lateness--${delay.band}`} aria-label="Delay">
+    <span
+      className={`run-popup__lateness${coloured ? ` run-popup__lateness--${delay.band}` : ""}`}
+      aria-label="Delay"
+    >
       {delay.estimated ? <strong>Estimated</strong> : null}
       {delay.estimated ? ` ${headline.toLowerCase()}` : headline}
     </span>
@@ -499,42 +506,221 @@ function journeyRows(locations: EffectiveLocation[]): JourneyRow[] {
   });
 }
 
+/** A schedule row's booked minutes after midnight on the train's first day (`dayOffset` counted). */
+function rowMinutes(row: JourneyRow, which: "booked" | "arrival" = "booked"): number | null {
+  const raw =
+    which === "arrival"
+      ? (row.loc.arrivalPublic ?? row.loc.arrivalWorking ?? row.booked)
+      : row.booked;
+  const base = bookedMinutes(raw);
+  return base === null ? null : base + row.loc.dayOffset * 1440;
+}
+
+/** Minutes after midnight, Europe/London (CLAUDE.md rule 4), of an instant. */
+function londonMinutes(ms: number): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/London",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date(ms));
+  const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return part("hour") * 60 + part("minute") + new Date(ms).getUTCSeconds() / 60;
+}
+
+/** 2026-12-01 (owner): variation as the railway writes it — "+18", "RT" for right time, "−1". */
+export function variation(minutes: number): string {
+  if (minutes === 0) return "RT";
+  return minutes > 0 ? `+${minutes}` : `−${-minutes}`;
+}
+
+/** The delay band a lateness falls in — the same bands the map's Delay colours use. */
+function bandFor(minutes: number): Exclude<PopupDelay["band"], "none"> {
+  if (minutes >= 60) return "severe";
+  if (minutes >= 30) return "moderate";
+  if (minutes >= 15) return "minor";
+  return "on_time";
+}
+
 /**
- * 2026-10-30 (owner request, popup redesign): the schedule as a journey — one row per stop with
- * its platform, booked time and, when the API sends TRUST's reports (`running`), the actual time;
- * stops still to come show an expected time carried forward from the current delay. Passing
- * points and stops already well behind the train fold away.
- *
- * 2026-11-30 (owner: the panel looked generic): drawn as a railway line diagram — one line down
- * the left, a tick for each call, a cross-bar at each end, passing points with no tick — and the
- * train itself as a small block on the line in its delay colour. Standing at a stop, that stop's
- * row is the train's; otherwise the train sits on the line between the stops, with where it is.
+ * 2026-12-01 (train panel redesign, round five, owner's pick "G4"): how far through its journey
+ * the train is, 0–1, by booked time. Standing at a stop it is at that stop's booked arrival;
+ * otherwise at "now less its lateness", kept between its last report and the next point of the
+ * schedule so it never runs ahead of the reports or back behind them. Null without times.
  */
-function JourneyTimeline({
+export function journeyProgress(
+  rows: JourneyRow[],
+  lastReported: number,
+  atIndex: number | null,
+  currentLate: number | null,
+  nowMs: number,
+): number | null {
+  if (rows.length < 2) return null;
+  const start = rowMinutes(rows[0]!);
+  const end = rowMinutes(rows[rows.length - 1]!, "arrival");
+  if (start === null || end === null || end <= start) return null;
+  let at: number;
+  if (atIndex !== null) {
+    at = rowMinutes(rows[atIndex]!, "arrival") ?? start;
+  } else if (lastReported < 0) {
+    at = start;
+  } else {
+    const from = rowMinutes(rows[lastReported]!) ?? start;
+    const next = rows[lastReported + 1];
+    const to = (next ? rowMinutes(next, "arrival") : null) ?? end;
+    let now = londonMinutes(nowMs);
+    while (now < start - 720) now += 1440;
+    const estimate = now - (currentLate ?? 0);
+    at = Math.min(Math.max(estimate, from), Math.max(from, to - 0.5));
+  }
+  return Math.min(1, Math.max(0, (at - start) / (end - start)));
+}
+
+/**
+ * 2026-12-01 (owner's pick, round five "G4"): the journey as one thin bar. The fill is the train —
+ * no marker, no station names, no times under it (owner: the stop count and time-to-go "to go").
+ * Small gaps mark where it calls. With Delay colours on, the fill carries its lateness history in
+ * the map's band colours; off (the default) it is neutral.
+ */
+function JourneyStrip({
+  rows,
+  fraction,
+  delayColours,
+  currentLate,
+}: {
+  rows: JourneyRow[];
+  fraction: number;
+  delayColours: boolean;
+  currentLate: number | null;
+}): JSX.Element {
+  const start = rowMinutes(rows[0]!)!;
+  const end = rowMinutes(rows[rows.length - 1]!, "arrival")!;
+  const pct = (row: JourneyRow) => {
+    const t = rowMinutes(row);
+    return t === null ? null : Math.min(100, Math.max(0, ((t - start) / (end - start)) * 100));
+  };
+  const head = fraction * 100;
+  const fills: Array<{ from: number; to: number; colour: string | null }> = [];
+  if (delayColours) {
+    let from = 0;
+    for (const row of rows) {
+      const late = row.report?.minutesLate;
+      const p = pct(row);
+      if (late === null || late === undefined || p === null) continue;
+      const to = Math.min(p, head);
+      if (to > from) fills.push({ from, to, colour: DELAY_BAND_COLORS[bandFor(late)].fill });
+      from = Math.max(from, to);
+    }
+    if (head > from) {
+      fills.push({ from, to: head, colour: DELAY_BAND_COLORS[bandFor(currentLate ?? 0)].fill });
+    }
+  } else {
+    fills.push({ from: 0, to: head, colour: null });
+  }
+  const stops = rows
+    .filter((row) => row.isCall && row.loc.locationType === "intermediate")
+    .map(pct)
+    .filter((p): p is number => p !== null);
+  return (
+    <div
+      className="run-popup__strip"
+      role="img"
+      aria-label={`Journey progress: about ${Math.round(head)}% of the way`}
+    >
+      {fills.map((fill, i) => (
+        <span
+          key={i}
+          className="run-popup__strip-fill"
+          style={{
+            left: `${fill.from}%`,
+            width: `${fill.to - fill.from}%`,
+            ...(fill.colour ? { background: fill.colour } : {}),
+          }}
+        />
+      ))}
+      {stops.map((p, i) => (
+        <span key={`s${i}`} className="run-popup__strip-stop" style={{ left: `${p}%` }} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 2026-12-01 (owner's pick, round four "F2"): "6 coaches · 323239 + 323213" at the foot of the
+ * header, with the vehicle table only behind its own Unit details link (never in Details).
+ */
+function UnitsLine({ units }: { units: UnitAllocationEntry[] }): JSX.Element | null {
+  const [open, setOpen] = useState(false);
+  if (units.length === 0) return null;
+  const coaches = units.reduce((n, unit) => n + unit.vehicles.length, 0);
+  return (
+    <div className="run-popup__units">
+      <div className="run-popup__units-line">
+        <span aria-label="Units">
+          {coaches > 0 ? `${coaches} coach${coaches === 1 ? "" : "es"} · ` : ""}
+          {units.map((unit) => unit.unitNo).join(" + ")}
+        </span>
+        <button
+          type="button"
+          className="run-popup__link"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open ? "Hide unit details" : "Unit details"}
+        </button>
+      </div>
+      {open ? (
+        <table className="run-popup__unit-table">
+          <thead>
+            <tr>
+              <th>Unit</th>
+              <th>Class</th>
+              <th>Vehicles</th>
+            </tr>
+          </thead>
+          <tbody>
+            {units.map((unit) => (
+              <tr key={`${unit.position}-${unit.unitNo}`}>
+                <td>{unit.unitNo}</td>
+                <td>{unit.fleetId}</td>
+                <td className="run-popup__vehicles">{unit.vehicles.join(" ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * 2026-12-01 (owner's picks, rounds two to five): the calling points as one dense list — location,
+ * platform, booked, actual or expected, and the variation ("+18", "RT", "−1"). Stops behind the
+ * train fold to the last one it called at; passing points show on request, or straight away for a
+ * schedule with few calls (a freight path is mostly passes). Standing at a stop, that stop's row is
+ * marked; otherwise a line after the last report says where the train is.
+ */
+function JourneyList({
   rows,
   lastReported,
   position,
   currentLate,
   estimated,
-  trainColour,
 }: {
   rows: JourneyRow[];
   lastReported: number;
   position: TrainPosition | null;
   currentLate: number | null;
-  /** The delay carried forward is Milestone 97's held-train estimate, not TRUST's own figure. */
   estimated: boolean;
-  trainColour: string | null;
 }): JSX.Element | null {
-  const [showPasses, setShowPasses] = useState(false);
+  const callCount = rows.filter((row) => row.isCall).length;
+  const [showPasses, setShowPasses] = useState(callCount < 6);
   const [showEarlier, setShowEarlier] = useState(false);
   if (rows.length === 0) return null;
 
   const hasRunning = rows.some((row) => row.loc.running !== undefined);
-  const passCount = rows.filter((row) => !row.isCall).length;
+  const passCount = rows.length - callCount;
   const atIndex = position?.atIndex ?? null;
-
-  // Stops behind the train fold to the last one it called at or passed.
   const passedCalls = rows.filter((row) => row.isCall && row.index <= lastReported);
   const keepFrom = passedCalls.length > 0 ? passedCalls[passedCalls.length - 1]!.index : -1;
   const earlierCount = passedCalls.length - 1;
@@ -542,72 +728,63 @@ function JourneyTimeline({
     (row) =>
       (row.isCall || showPasses || row.index === atIndex) && (showEarlier || row.index >= keepFrom),
   );
-  const expectedLate = currentLate !== null && currentLate > 0 ? currentLate : null;
+  const forecastLate = currentLate ?? 0;
   let showedExpected = false;
-  const trainStyle = trainColour ? { background: trainColour } : undefined;
 
-  const items: JSX.Element[] = [];
-  visible.forEach((row) => {
-    const passed = row.index <= lastReported && row.index !== atIndex;
-    const isHere = row.index === atIndex;
-    const late = row.report?.minutesLate ?? null;
-    let actual: JSX.Element | null = null;
-    if (row.report) {
-      actual = (
-        <span className={late !== null && late > 0 ? "run-popup__late" : "run-popup__ontime"}>
-          {hhmm(row.report.actual)}
-        </span>
-      );
-    } else if (row.index > lastReported && hasRunning && expectedLate !== null) {
+  const items: JSX.Element[] = visible.map((row) => {
+    const report = row.report;
+    const ahead = !report && row.index > lastReported;
+    let actual: ReactNode = null;
+    let varText: ReactNode = null;
+    if (report) {
+      const late = report.minutesLate;
+      const cls = late !== null && late > 0 ? "run-popup__late" : "run-popup__ontime";
+      actual = <span className={cls}>{hhmm(report.actual)}</span>;
+      if (late !== null) varText = <span className={cls}>{variation(late)}</span>;
+    } else if (ahead && hasRunning) {
       const booked = bookedMinutes(row.booked);
-      if (booked !== null) {
+      if (forecastLate > 0 && booked !== null) {
         showedExpected = true;
         actual = (
           <span className="run-popup__expected" title="Expected, if the current delay holds">
-            {minutesToClock(booked + expectedLate)}
+            {minutesToClock(booked + forecastLate)}
           </span>
         );
       }
+      varText = <span className="run-popup__expected">{variation(Math.max(forecastLate, 0))}</span>;
     }
-    const platform = cleanPlatform(row.report?.platform) ?? cleanPlatform(row.loc.platform);
-    const end = row.loc.locationType === "origin" || row.loc.locationType === "destination";
-    items.push(
+    const platform = cleanPlatform(report?.platform) ?? cleanPlatform(row.loc.platform);
+    const isHere = row.index === atIndex;
+    return (
       <li
         key={row.loc.seqNo}
         className={[
           "run-popup__stop",
-          passed ? "run-popup__stop--passed" : "",
+          row.index <= lastReported && !isHere ? "run-popup__stop--passed" : "",
           row.isCall ? "" : "run-popup__stop--pass",
-          end ? `run-popup__stop--${row.loc.locationType}` : "",
           isHere ? "run-popup__stop--here" : "",
         ]
           .filter(Boolean)
           .join(" ")}
         aria-current={isHere ? "location" : undefined}
       >
-        <span className="run-popup__line" aria-hidden="true">
-          {isHere ? <span className="run-popup__train" style={trainStyle} /> : null}
-        </span>
         <span className="run-popup__stop-name">
           {placeName(row.loc.tiploc, row.loc.locationName)}
         </span>
         <span className="run-popup__stop-platform">{platform}</span>
         <span className="run-popup__stop-time">{formatTime(row.booked)}</span>
         {hasRunning ? <span className="run-popup__stop-time">{actual}</span> : null}
-      </li>,
+        {hasRunning ? <span className="run-popup__stop-var">{varText}</span> : null}
+      </li>
     );
   });
   if (position && atIndex === null) {
-    // After the last visible row the position follows; folded rows don't move it.
     const at = visible.filter((row) => row.index <= position.after).length;
     items.splice(
       at,
       0,
       <li key="now" className="run-popup__now">
-        <span className="run-popup__line" aria-hidden="true">
-          <span className="run-popup__train" style={trainStyle} />
-        </span>
-        <span className="run-popup__now-text">{position.text}</span>
+        {position.text}
       </li>,
     );
   }
@@ -615,7 +792,7 @@ function JourneyTimeline({
   return (
     <section className="run-popup__journey" aria-label="Journey">
       <div className="run-popup__journey-bar">
-        <h3 className="run-popup__section-title">Calling points</h3>
+        <span className="run-popup__section-title">Calling points</span>
         {passCount > 0 ? (
           <button
             type="button"
@@ -633,16 +810,15 @@ function JourneyTimeline({
         className={`run-popup__journey-head${hasRunning ? "" : " run-popup__journey-head--booked"}`}
         aria-hidden="true"
       >
-        <span />
-        <span />
-        <span>Plat</span>
-        <span>Booked</span>
-        {hasRunning ? <span>Actual</span> : null}
+        <span>Location</span>
+        <span>Pl</span>
+        <span>Book</span>
+        {hasRunning ? <span>Act/Exp</span> : null}
+        {hasRunning ? <span>Var</span> : null}
       </div>
       <ol className={`run-popup__stops${hasRunning ? "" : " run-popup__stops--booked"}`}>
         {earlierCount > 0 ? (
           <li className="run-popup__earlier">
-            <span className="run-popup__line" aria-hidden="true" />
             <button
               type="button"
               className="run-popup__link"
@@ -760,11 +936,11 @@ function DetailRow({ term, children }: { term: string; children: ReactNode }): J
 
 /**
  * 2026-10-30 (popup redesign): everything technical — schedule, match, TRUST, the latest raw
- * report, revisions, candidates, garner's note — folded into one "Train details" section, each
- * row still sent only with its own `popup.*` permission (Milestone 99). Unidentified trains open
- * it, since the candidates are then the main content.
+ * report, revisions, candidates, garner's note — each row still sent only with its own `popup.*`
+ * permission (Milestone 99). 2026-12-01: the Details tab of the new layout; the units are not
+ * repeated here (owner: only behind Unit details).
  */
-function TrainDetails({ data }: { data: CurrentRunResponse }): JSX.Element | null {
+function TrainDetails({ data }: { data: CurrentRunResponse }): JSX.Element {
   const effective = data.effective;
   const hasRoute = effective ? "originTiploc" in effective : false;
   const rows: JSX.Element[] = [];
@@ -854,22 +1030,11 @@ function TrainDetails({ data }: { data: CurrentRunResponse }): JSX.Element | nul
       </DetailRow>,
     );
   }
-  if (data.unitAllocation && data.unitAllocation.length > 0) {
-    rows.push(
-      <DetailRow key="formation" term="Units">
-        {data.unitAllocation
-          .map((unit) => `${unit.unitNo} (${unit.fleetId}): ${unit.vehicles.join(" ")}`)
-          .join("; ")}
-      </DetailRow>,
-    );
-  }
 
   const candidates = data.candidateSchedules;
-  const unidentified = !effective && candidates !== undefined;
   return (
-    <details className="run-popup__details" open={unidentified}>
-      <summary>Service details</summary>
-      <dl>{rows}</dl>
+    <section className="run-popup__details" aria-label="Details">
+      {rows.length > 0 ? <dl>{rows}</dl> : null}
       {effective?.activation === null ? (
         <p className="map-inspector__note">No TRUST activation seen for this schedule today.</p>
       ) : null}
@@ -902,58 +1067,84 @@ function TrainDetails({ data }: { data: CurrentRunResponse }): JSX.Element | nul
         )
       ) : null}
       {data.note ? <p className="map-inspector__note">{data.note}</p> : null}
-    </details>
+      <p className="run-popup__notice">
+        For information only. Not official and not for safety-critical use.
+      </p>
+    </section>
   );
 }
 
+/** One end of the journey: its booked time, then "act" or "exp" only when that differs. */
+function endTime(
+  booked: string | null,
+  report: LocationRunningReport | null,
+  expectedLate: number | null,
+): ReactNode {
+  const time = formatTime(booked);
+  if (report && report.minutesLate !== null && report.minutesLate !== 0) {
+    const cls = report.minutesLate > 0 ? "run-popup__late" : "run-popup__ontime";
+    return (
+      <>
+        {time} <span className={cls}>act {hhmm(report.actual)}</span>
+      </>
+    );
+  }
+  const minutes = bookedMinutes(booked);
+  if (!report && expectedLate !== null && expectedLate > 0 && minutes !== null) {
+    return (
+      <>
+        {time} <span className="run-popup__late">exp {minutesToClock(minutes + expectedLate)}</span>
+      </>
+    );
+  }
+  return time;
+}
+
 /**
- * 2026-10-30 (popup redesign; layout "A", owner's choice): a departure-board header — the headcode
- * in its map colour beside where the train is going, where it started underneath; then where it
- * is and how late; then the journey and the details.
- *
- * 2026-11-30 (owner: it read as generic): the train named the way the railway names one — "11:24
- * Blackpool North to Manchester Airport" — the operator and units as one plain line, and the
- * status a single block: where the train is (in words, "At Preston, platform 2"), how late in its
- * band's colour, and the report that says so. No pills or badges.
+ * 2026-12-01 (owner, five rounds of concepts; docs/IMPLEMENTATION_PLAN.md "Train panel, final
+ * design"): headcode and operator; the two ends of the journey by name, each with its booked time
+ * and "act"/"exp" only when different; the journey as one thin bar; where the train is and how
+ * late, with the report under it; the units line; then Journey and Details tabs. Delay colour is
+ * drawn (a top edge and the bar's fill) only while the map's Delay colours option is on.
  */
 function TrainCard({
   data,
   nearbyTiplocs,
   platformTiploc,
+  delayColours,
+  nowMs,
 }: {
   data: CurrentRunResponse;
   nearbyTiplocs: readonly string[];
   platformTiploc: string | null;
+  delayColours: boolean;
+  nowMs: number;
 }): JSX.Element {
   const effective = data.effective;
-  const band = data.delay?.band;
-  const colours = band && band !== "none" ? DELAY_BAND_COLORS[band] : null;
   const hasRoute = effective ? "originTiploc" in effective : false;
-  const destination = hasRoute
-    ? placeName(effective?.destinationTiploc, effective?.destinationName)
-    : data.matchStatus === "ambiguous"
-      ? "More than one possible train"
-      : data.matchStatus === "unmatched"
-        ? "Train not identified"
-        : null;
-  const origin = hasRoute ? placeName(effective?.originTiploc, effective?.originName) : null;
   const operator = effective?.operatorCode
     ? (OPERATOR_NAMES[effective.operatorCode] ?? effective.operatorCode)
     : null;
-  // Sent only with `popup.formation` (empty without it), so the units follow that permission.
   const units = data.unitAllocation ?? [];
-  const fleets = [...new Set(units.map((unit) => unit.fleetId))];
   const currentLate =
     data.delay?.minutesLate ?? effective?.latestMovement?.variationMinutes ?? null;
+  const band = data.delay?.band && data.delay.band !== "none" ? data.delay.band : null;
+  const edgeColour = delayColours && band ? DELAY_BAND_COLORS[band].fill : null;
 
   const rows = effective?.locations ? journeyRows(effective.locations) : [];
   let lastReported = -1;
   for (const row of rows) if (row.report) lastReported = row.index;
   const position = trainPosition(rows, lastReported, nearbyTiplocs, platformTiploc);
-  const originRow = rows.find((row) => row.loc.locationType === "origin");
-  const originTime = originRow && originRow.booked ? formatTime(originRow.booked) : null;
+  const originRow = rows.find((row) => row.loc.locationType === "origin") ?? null;
+  const destRow = [...rows].reverse().find((row) => row.loc.locationType === "destination") ?? null;
+  const fraction = journeyProgress(
+    rows,
+    lastReported,
+    position?.atIndex ?? null,
+    currentLate,
+    nowMs,
+  );
 
-  // Where the train is, and the line under it: an estimate's working, else the report it rests on.
   const here = position?.atIndex !== undefined ? rows[position.atIndex] : undefined;
   const herePlatform = here
     ? (cleanPlatform(here.report?.platform) ?? cleanPlatform(here.loc.platform))
@@ -969,73 +1160,95 @@ function TrainCard({
       : data.delay?.lastReport
         ? reportSentence(data.delay.lastReport)
         : null);
+  const unidentified = !hasRoute;
+  const [tab, setTab] = useState<"journey" | "details">(
+    unidentified || rows.length === 0 ? "details" : "journey",
+  );
 
   return (
     <>
+      {edgeColour ? (
+        <span className="run-popup__edge" style={{ background: edgeColour }} aria-hidden="true" />
+      ) : null}
       <header className="run-popup__header">
-        <span
-          className="run-popup__headcode"
-          style={colours ? { background: colours.fill, borderColor: colours.stroke } : undefined}
-        >
-          {data.headcode}
-        </span>
-        <div className="run-popup__heading">
-          {destination ? <div className="run-popup__route">{destination}</div> : null}
-          {origin ? (
-            <div className="run-popup__from">
-              {originTime ? `${originTime} from ${origin}` : `from ${origin}`}
-            </div>
-          ) : null}
+        <div className="run-popup__meta">
+          <span className="run-popup__headcode">{data.headcode}</span>
+          {operator ? <span className="run-popup__operator">{operator}</span> : null}
         </div>
+        {hasRoute ? (
+          <div className="run-popup__ends">
+            <div>
+              <div className="run-popup__place">
+                {placeName(effective?.originTiploc, effective?.originName)}
+              </div>
+              <div className="run-popup__end-time">
+                {endTime(originRow?.booked ?? null, originRow?.report ?? null, null)}
+              </div>
+            </div>
+            <div className="run-popup__end--to">
+              <div className="run-popup__place run-popup__route">
+                {placeName(effective?.destinationTiploc, effective?.destinationName)}
+              </div>
+              <div className="run-popup__end-time">
+                {endTime(destRow?.booked ?? null, destRow?.report ?? null, currentLate)}
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="run-popup__place run-popup__route">
+            {data.matchStatus === "ambiguous"
+              ? "More than one possible train"
+              : "Train not identified"}
+          </div>
+        )}
+        {fraction !== null && hasRoute ? (
+          <JourneyStrip
+            rows={rows}
+            fraction={fraction}
+            delayColours={delayColours}
+            currentLate={currentLate}
+          />
+        ) : null}
+        {where || data.delay || detail ? (
+          <div className="run-popup__status">
+            <div className="run-popup__status-line">
+              <span className="run-popup__where">{where ?? "Position not known"}</span>
+              {data.delay ? <Lateness delay={data.delay} coloured={delayColours} /> : null}
+            </div>
+            {detail ? <p className="run-popup__report">{detail}</p> : null}
+          </div>
+        ) : null}
+        <UnitsLine units={units} />
       </header>
 
-      {operator || units.length > 0 ? (
-        <p className="run-popup__service">
-          {operator ? <span className="run-popup__operator">{operator}</span> : null}
-          {units.length > 0 ? (
-            <span className="run-popup__units" aria-label="Units">
-              {units.map((unit, i) => (
-                <span key={`${unit.position}-${unit.unitNo}`}>
-                  {i > 0 ? " + " : null}
-                  <span className="run-popup__unit">{unit.unitNo}</span>
-                  {fleets.length > 1 ? (
-                    <span className="run-popup__unit-fleet"> ({unit.fleetId})</span>
-                  ) : null}
-                </span>
-              ))}
-              {fleets.length === 1 ? (
-                <span className="run-popup__unit-fleet"> · Class {fleets[0]}</span>
-              ) : null}
-            </span>
-          ) : null}
-        </p>
-      ) : null}
-
-      {where || data.delay || detail ? (
-        <div
-          className="run-popup__status"
-          style={colours ? { borderLeftColor: colours.fill } : undefined}
-        >
-          <div className="run-popup__status-line">
-            <span className="run-popup__where">{where ?? "Position not known"}</span>
-            {data.delay ? <Lateness delay={data.delay} /> : null}
-          </div>
-          {detail ? <p className="run-popup__report">{detail}</p> : null}
-        </div>
-      ) : null}
-
-      {rows.length > 0 ? (
-        <JourneyTimeline
-          rows={rows}
-          lastReported={lastReported}
-          position={position}
-          currentLate={currentLate}
-          estimated={data.delay?.estimated ?? false}
-          trainColour={colours?.fill ?? null}
-        />
-      ) : null}
-
-      <TrainDetails data={data} />
+      <div className="run-popup__tabs" role="tablist">
+        {(["journey", "details"] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+          >
+            {key === "journey" ? "Journey" : "Details"}
+          </button>
+        ))}
+      </div>
+      {tab === "journey" ? (
+        rows.length > 0 ? (
+          <JourneyList
+            rows={rows}
+            lastReported={lastReported}
+            position={position}
+            currentLate={currentLate}
+            estimated={data.delay?.estimated ?? false}
+          />
+        ) : (
+          <p className="map-inspector__note">No calling points for this train.</p>
+        )
+      ) : (
+        <TrainDetails data={data} />
+      )}
     </>
   );
 }
@@ -1344,6 +1557,8 @@ function RunPopupMemberSection({
   nearbyTiplocs,
   platformTiploc,
   newLayout,
+  delayColours,
+  nowMs,
   state,
 }: {
   tdArea: string;
@@ -1352,6 +1567,8 @@ function RunPopupMemberSection({
   nearbyTiplocs: readonly string[];
   platformTiploc: string | null;
   newLayout: boolean;
+  delayColours: boolean;
+  nowMs: number;
   state: MemberState;
 }): JSX.Element | null {
   if (!state.occupied) return null;
@@ -1366,7 +1583,13 @@ function RunPopupMemberSection({
       {error ? <p className="app-error">{error}</p> : null}
       {!error && data ? (
         newLayout ? (
-          <TrainCard data={data} nearbyTiplocs={nearbyTiplocs} platformTiploc={platformTiploc} />
+          <TrainCard
+            data={data}
+            nearbyTiplocs={nearbyTiplocs}
+            platformTiploc={platformTiploc}
+            delayColours={delayColours}
+            nowMs={nowMs}
+          />
         ) : (
           <ClassicTrainCard data={data} />
         )
@@ -1385,6 +1608,7 @@ export function RunPopup({
   lost = null,
   nearbyTiplocs = [],
   platformTiploc = null,
+  delayColours = false,
   onClose,
 }: RunPopupProps): JSX.Element | null {
   const resolvedMembers = members && members.length > 0 ? members : [{ tdArea, berth }];
@@ -1510,6 +1734,8 @@ export function RunPopup({
   // false, so this only ever hides the opening frame, not a refresh.
   const displayMembers = ready ? resolvedMembers : shownMembers;
   if (!displayMembers) return null;
+  // Where the journey bar puts the train: the playback instant, else now (re-read on each poll).
+  const nowMs = frozenAtIso !== null ? Date.parse(frozenAtIso) : Date.now();
 
   return (
     <div
@@ -1523,7 +1749,14 @@ export function RunPopup({
         .filter(Boolean)
         .join(" ")}
     >
-      <div className="map-inspector__title">
+      {/* 2026-12-01 (owner): no "Following" label — following the train is simply what the panel
+          does. With no berth codes and no playback instant to name, the bar is only the close
+          button (and the phone's drag handle). */}
+      <div
+        className={`map-inspector__title${
+          newLayout && !showBerths && frozenAtIso === null ? " map-inspector__title--quiet" : ""
+        }`}
+      >
         {/* 2026-10-30: on a phone the popup is a sheet along the bottom of the map, showing the
             train's header until this handle opens it to the full height. Hidden on wider screens. */}
         {newLayout ? (
@@ -1556,11 +1789,6 @@ export function RunPopup({
             <span className="map-inspector__subtitle"> · at {formatLondonClock(frozenAtIso)}</span>
           ) : null}
         </span>
-        {newLayout && !lost ? (
-          <span className="map-inspector__following" title="The popup moves with the train">
-            Following
-          </span>
-        ) : null}
         <button type="button" className="map-inspector__close" aria-label="Close" onClick={onClose}>
           ×
         </button>
@@ -1578,6 +1806,8 @@ export function RunPopup({
               showHeading={showBerths && displayMembers.length > 1}
               nearbyTiplocs={nearbyTiplocs}
               platformTiploc={platformTiploc}
+              delayColours={delayColours}
+              nowMs={nowMs}
               newLayout={newLayout}
               state={state}
             />

@@ -1,7 +1,7 @@
-import { act, fireEvent, render as rtlRender, screen } from "@testing-library/react";
+import { act, fireEvent, render as rtlRender, screen, within } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RunPopup, placeCase, trainPosition } from "./RunPopup.js";
+import { RunPopup, journeyProgress, placeCase, trainPosition, variation } from "./RunPopup.js";
 import { PermissionsProvider } from "../auth/permissions.js";
 
 /** 2026-10-30: berth and TD references are `popup.berth_codes`; the tests written before it hold
@@ -1225,10 +1225,18 @@ describe("RunPopup journey timeline", () => {
     );
 
     expect(await screen.findByText("Lancaster")).toHaveClass("run-popup__route");
-    expect(screen.getByText("from Wigan North Western")).toBeInTheDocument();
+    expect(screen.getByText("Wigan North Western")).toHaveClass("run-popup__place");
     expect(screen.getByText("1S07")).toHaveClass("run-popup__headcode");
     expect(screen.getByText("Avanti West Coast")).toBeInTheDocument();
-    expect(screen.getByLabelText("Units")).toHaveTextContent("390119 · Class 390");
+    // 2026-12-01 (owner, "F2"): plain unit numbers; the vehicle table only behind Unit details.
+    expect(screen.getByLabelText("Units")).toHaveTextContent("390119");
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Unit details" }));
+    expect(screen.getByRole("table")).toHaveTextContent("390119");
+    // …and never in the Details tab.
+    fireEvent.click(screen.getByRole("button", { name: "Hide unit details" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Details" }));
+    expect(screen.getByRole("region", { name: "Details" })).not.toHaveTextContent("390119");
   });
 
   it("shows actual times where TRUST reported, the train's position, then expected times", async () => {
@@ -1279,16 +1287,17 @@ describe("RunPopup journey timeline", () => {
     );
 
     expect(await screen.findByText("12:47")).toHaveClass("run-popup__late");
-    // Wigan, behind the last stop called at, folds away.
-    expect(screen.queryByText("Wigan North Western")).not.toBeInTheDocument();
+    // Wigan, behind the last stop called at, folds away (it is still named as the origin above).
+    const journey = screen.getByRole("region", { name: "Journey" });
+    expect(within(journey).queryByText("Wigan North Western")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "1 earlier stop" }));
-    expect(screen.getByText("Wigan North Western")).toBeInTheDocument();
+    expect(within(journey).getByText("Wigan North Western")).toBeInTheDocument();
     // In the status block, and as the train's place on the line.
     expect(
       screen.getByText("Between Preston and Lancaster", { selector: ".run-popup__where" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText("Between Preston and Lancaster", { selector: ".run-popup__now-text" }),
+      screen.getByText("Between Preston and Lancaster", { selector: ".run-popup__now" }),
     ).toBeInTheDocument();
     expect(screen.getByText("Departed Preston 12:47")).toBeInTheDocument();
     expect(screen.getByText("13:01")).toHaveClass("run-popup__expected");
@@ -1347,7 +1356,9 @@ describe("RunPopup journey timeline", () => {
     expect(screen.getByText("Arrived 12:44")).toBeInTheDocument();
     expect(screen.queryByText(/Near Preston/)).not.toBeInTheDocument();
     expect(screen.getByText("Preston").closest("li")).toHaveAttribute("aria-current", "location");
-    expect(screen.getByText("12:14 from Wigan North Western")).toBeInTheDocument();
+    // The origin with its booked time; it left 8 late, so its actual time too.
+    expect(screen.getByText("Wigan North Western")).toHaveClass("run-popup__place");
+    expect(screen.getByText("act 12:22")).toHaveClass("run-popup__late");
   });
 
   it("shows booked times only when the API sends no TRUST times", async () => {
@@ -1365,8 +1376,8 @@ describe("RunPopup journey timeline", () => {
       </NewLayout>,
     );
 
-    expect(await screen.findByText("12:38")).toBeInTheDocument();
-    expect(screen.queryByText("Actual")).not.toBeInTheDocument();
+    expect((await screen.findAllByText("12:38")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Act/Exp")).not.toBeInTheDocument();
   });
 });
 
@@ -1389,7 +1400,7 @@ describe("RunPopup layout permission (2026-10-30)", () => {
     await screen.findByText("2A16");
     expect(again.container.querySelector(".map-inspector--new")).toBeInTheDocument();
     expect(screen.getByText("2A16")).toHaveClass("run-popup__headcode");
-    expect(screen.getByText("Service details")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Details" })).toBeInTheDocument();
   });
 
   it("shows the held-train estimate in the new layout too, and says expected times carry it", async () => {
@@ -1448,6 +1459,8 @@ describe("RunPopup layout permission (2026-10-30)", () => {
     expect(
       screen.getByText("Standing since 14:00, longer than trains normally take here"),
     ).toBeInTheDocument();
+    // No origin or destination names in this response, so the panel opens on Details.
+    fireEvent.click(screen.getByRole("tab", { name: "Journey" }));
     expect(screen.getByText("14:32")).toHaveClass("run-popup__expected");
     expect(screen.getByText("Expected times assume the estimated delay holds")).toBeInTheDocument();
   });
@@ -1581,5 +1594,207 @@ describe("RunPopup without popup.berth_codes (2026-10-30)", () => {
     const fresh = rtlRender(<NewLayout berthCodes={false}>{popup}</NewLayout>);
     await screen.findByText("2A16");
     expect(fresh.container.textContent).not.toMatch(/GP15|G1|Entered/);
+  });
+});
+
+describe("RunPopup final design (2026-12-01)", () => {
+  const loc = (
+    seqNo: number,
+    tiploc: string,
+    name: string,
+    locationType: "origin" | "intermediate" | "destination",
+    times: { arr?: string; dep?: string },
+    running: unknown = null,
+  ) => ({
+    seqNo,
+    locationType,
+    tiploc,
+    locationName: name,
+    arrivalPublic: times.arr ?? null,
+    arrivalWorking: times.arr ?? null,
+    departurePublic: times.dep ?? null,
+    departureWorking: times.dep ?? null,
+    passWorking: null,
+    platform: "2",
+    path: null,
+    line: null,
+    dayOffset: 0,
+    running,
+  });
+  const report = (iso: string, minutesLate: number) => ({
+    actual: iso,
+    minutesLate,
+    platform: null,
+  });
+  const y63 = (late: number, band: string) =>
+    baseBody({
+      headcode: "1Y63",
+      description: "1Y63",
+      matchStatus: "matched",
+      effective: {
+        operatorCode: "NT",
+        originTiploc: "BLCKPLN",
+        originName: "BLACKPOOL NORTH",
+        destinationTiploc: "MNCRIAP",
+        destinationName: "MANCHESTER AIRPORT",
+        locations: [
+          loc(
+            1,
+            "BLCKPLN",
+            "BLACKPOOL NORTH",
+            "origin",
+            { dep: "1124" },
+            {
+              arrival: null,
+              departure: report("2026-11-30T11:24:00.000Z", 0),
+            },
+          ),
+          loc(
+            2,
+            "PRST",
+            "PRESTON",
+            "intermediate",
+            { arr: "1149", dep: "1151" },
+            {
+              arrival: report(`2026-11-30T12:${String(7 + late).padStart(2, "0")}:00.000Z`, late),
+              departure: report(`2026-11-30T12:${String(9 + late).padStart(2, "0")}:00.000Z`, late),
+            },
+          ),
+          loc(3, "LEYLAND", "LEYLAND", "intermediate", { arr: "1156", dep: "1157" }),
+          loc(4, "MNCRIAP", "MANCHESTER AIRPORT", "destination", { arr: "1300" }),
+        ],
+      },
+      delay: { minutesLate: late, band, estimated: false, estimate: null, lastReport: null },
+      unitAllocation: [
+        {
+          unitNo: "323239",
+          position: 1,
+          fleetId: "323/0",
+          vehicles: ["64039", "72239", "65039"],
+          reportedAt: null,
+        },
+        {
+          unitNo: "323213",
+          position: 2,
+          fleetId: "323/0",
+          vehicles: ["64013", "72213", "65013"],
+          reportedAt: null,
+        },
+      ],
+    });
+
+  function show(body: unknown, delayColours: boolean) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(jsonResponse(body))),
+    );
+    return render(
+      <NewLayout berthCodes={false}>
+        <RunPopup
+          elementId="b"
+          displayName="0107"
+          tdArea="PX"
+          berth="0107"
+          delayColours={delayColours}
+          onClose={() => {}}
+        />
+      </NewLayout>,
+    );
+  }
+
+  it("writes variation the railway way: +18, RT, and a minus sign for early", () => {
+    expect(variation(18)).toBe("+18");
+    expect(variation(0)).toBe("RT");
+    expect(variation(-1)).toBe("−1");
+  });
+
+  it("has no Following label, and says 6 coaches before the unit numbers", async () => {
+    show(y63(0, "on_time"), false);
+    expect(await screen.findByLabelText("Units")).toHaveTextContent("6 coaches · 323239 + 323213");
+    expect(screen.queryByText("Following")).not.toBeInTheDocument();
+  });
+
+  it("shows act or exp at the ends only when the time differs from booked", async () => {
+    show(y63(0, "on_time"), false);
+    await screen.findByText("Blackpool North");
+    // Left on time and running on time: just the booked times.
+    expect(screen.queryByText(/^act /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^exp /)).not.toBeInTheDocument();
+  });
+
+  it("expects the destination late when the train is running late", async () => {
+    show(y63(18, "minor"), false);
+    expect(await screen.findByText("exp 13:18")).toHaveClass("run-popup__late");
+  });
+
+  it("draws delay colour (top edge, bar, lateness) only while Delay colours is on", async () => {
+    const off = show(y63(18, "minor"), false);
+    await screen.findByText("Blackpool North");
+    expect(off.container.querySelector(".run-popup__edge")).toBeNull();
+    expect(off.container.querySelector(".run-popup__strip-fill")).not.toHaveAttribute(
+      "style",
+      expect.stringContaining("background"),
+    );
+    expect(screen.getByLabelText("Delay")).not.toHaveClass("run-popup__lateness--minor");
+    off.unmount();
+
+    const on = show(y63(18, "minor"), true);
+    await screen.findByText("Blackpool North");
+    expect(on.container.querySelector(".run-popup__edge")).not.toBeNull();
+    expect(on.container.querySelector(".run-popup__strip-fill")).toHaveAttribute(
+      "style",
+      expect.stringContaining("background"),
+    );
+    expect(screen.getByLabelText("Delay")).toHaveClass("run-popup__lateness--minor");
+  });
+
+  it("marks only intermediate calls on the bar, and puts no names or marker on it", async () => {
+    const { container } = show(y63(18, "minor"), false);
+    await screen.findByText("Blackpool North");
+    const strip = container.querySelector(".run-popup__strip")!;
+    expect(strip.querySelectorAll(".run-popup__strip-stop")).toHaveLength(2);
+    expect(strip.textContent).toBe("");
+  });
+
+  describe("journeyProgress", () => {
+    const rows = (
+      y63(18, "minor") as unknown as { effective: { locations: never[] } }
+    ).effective.locations.map(
+      (
+        l: {
+          locationType: string;
+          departurePublic: string | null;
+          arrivalPublic: string | null;
+          running: unknown;
+        },
+        index: number,
+      ) => ({
+        loc: l,
+        index,
+        isCall: true,
+        booked:
+          l.locationType === "destination"
+            ? l.arrivalPublic
+            : (l.departurePublic ?? l.arrivalPublic),
+        report: null,
+      }),
+    ) as never;
+    // 11:24 to 13:00 is 96 minutes.
+    const at = (hhmm: string) => Date.parse(`2026-11-30T${hhmm}:00.000Z`); // GMT in November
+
+    it("is the booked arrival of the stop the train is standing at", () => {
+      expect(journeyProgress(rows, 1, 1, 0, at("11:49"))).toBeCloseTo(25 / 96);
+    });
+
+    it("is now less its lateness, kept between its last report and the next stop", () => {
+      // 12:12 and 18 late is 11:54 booked: between Preston (11:51) and Leyland (11:56).
+      expect(journeyProgress(rows, 1, null, 18, at("12:12"))).toBeCloseTo(30 / 96);
+      // Much later with no new report: held short of Leyland, never past it.
+      expect(journeyProgress(rows, 1, null, 18, at("13:30"))!).toBeLessThan(32 / 96);
+    });
+
+    it("is the start before any report", () => {
+      expect(journeyProgress(rows, -1, null, null, at("11:00"))).toBe(0);
+    });
   });
 });

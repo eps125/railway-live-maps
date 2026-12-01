@@ -6054,3 +6054,37 @@ and a train standing at Preston said "Near Preston".
 - [x] Tests: `trainPosition` (At/Passing/Near precedence, TRUST needs the map to agree),
       `platformStationTiploc`, the status block for a train in a platform.
 - Only the `popup.new_layout` panel changed; the classic layout is untouched.
+
+## Train panel, final design (2026-12-01)
+
+Owner: the 2026-11-30 restyle was "better but still not good enough". Five rounds of concept
+boards (picks and notes saved on each board, read back between rounds) settled every part. The
+new-layout panel (`popup.new_layout`) is now:
+
+- [x] Docked down the right of the map at full height (372px); the map's scroll area makes room
+      rather than being covered, and the Key chip moves left of it. On a phone it stays a bottom
+      sheet. No "Following" label (owner: following is simply what it does); just a close button,
+      unless there is a berth code or playback instant to name.
+- [x] Header: headcode (Overpass Mono, outlined) and operator; origin and destination by plain
+      place name (owner: no CRS codes — many trains start or end at yards and junctions), each with
+      its booked time and "act HH:MM" / "exp HH:MM" only when that differs.
+- [x] Journey bar (round five "G4"): one thin bar whose fill is the train — no marker, no station
+      names, no text under it; small gaps where it calls. Position is by booked time: a stopped
+      train sits at that stop's booked arrival, a running one at "now less its lateness", clamped
+      between its last report and the next schedule point so it never runs ahead of the reports.
+- [x] Where it is and how late, with the report under it; then "6 coaches · 323239 + 323213" with
+      the vehicle table only behind its own Unit details link (never in Details).
+- [x] Journey and Details tabs. Journey is the dense list — location, platform, booked, actual or
+      expected, variation as "+18", "RT", "−1" (forecasts too); passing points shown straight away
+      when a schedule has under six calls (freight). Details holds the technical rows and the
+      not-official note; a train with no route opens on Details.
+- [x] Delay colour (a thin top edge, the bar's fill as lateness history, the lateness text) only
+      while the map's Delay colours option is on — `delayColours` now passes MapView → MapRenderer
+      → RunPopup, live and playback.
+- [x] Overpass, self-hosted via `@fontsource/overpass` and `@fontsource/overpass-mono` (latin
+      only), so no visitor's browser contacts a font host.
+- [x] Tests: `variation`, `journeyProgress`, no Following label, the coach count, act/exp only when
+      different, colour only with Delay colours on, the bar carrying no names or marker; earlier
+      new-layout tests updated for the header, tabs and units.
+- The classic layout is unchanged. The bar has no distances (we hold no mileages), so it is by
+  time.

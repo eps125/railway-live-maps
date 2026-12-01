@@ -437,6 +437,7 @@ export function MapView({
             showEmptyBerths={showEmptyBerths}
             showSignalNumbers={showSignalNumbers}
             delayBands={liveDelayBands}
+            delayColours={delayColours}
             centerElementId={resolvedCenterElementId}
             highlightElementIds={highlight}
             syncViewWithUrl
@@ -560,6 +561,7 @@ function PlaybackView({
           showEmptyBerths={showEmptyBerths}
           showSignalNumbers={showSignalNumbers}
           delayBands={delayBands}
+          delayColours={delayColours}
           atIso={pb.atIso}
           centerElementId={centerElementId}
           highlightElementIds={highlight}

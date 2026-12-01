@@ -84,6 +84,12 @@ importers:
 
   apps/web:
     dependencies:
+      '@fontsource/overpass':
+        specifier: 5.2.5
+        version: 5.2.5
+      '@fontsource/overpass-mono':
+        specifier: 5.2.5
+        version: 5.2.5
       '@railway/domain':
         specifier: workspace:*
         version: link:../../packages/domain
@@ -853,6 +859,12 @@ packages:
 
   '@fastify/websocket@11.3.0':
     resolution: {integrity: sha512-g89ag4BCcD9YP5wBZXixzoLnuf5j89p/sXFcfpCiv2pdEkYYukBEoK3heVzqsp0EAtszVDc2BBZG0KZqeAShIA==}
+
+  '@fontsource/overpass-mono@5.2.5':
+    resolution: {integrity: sha512-OZEIq2J5WDMqihVVMbSgRLeoRAcxH0fxE70izDkMV1dKBEk2jArmjV1nDPFmlhCBBdugHcjkKcII+TjD0JiOiw==}
+
+  '@fontsource/overpass@5.2.5':
+    resolution: {integrity: sha512-xwxYbZXc4lDQi1z0r9LiJhHTJm4UqprdYcdIZVi7C4lVtWZOTX0nvyto6Be8wWJMeu+sHb9fzLN3byldibSF4A==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2992,6 +3004,10 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
+  '@fontsource/overpass-mono@5.2.5': {}
+
+  '@fontsource/overpass@5.2.5': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

@@ -12,6 +12,8 @@
     "bench": "node bench/run.mjs"
   },
   "dependencies": {
+    "@fontsource/overpass": "5.2.5",
+    "@fontsource/overpass-mono": "5.2.5",
     "@railway/domain": "workspace:*",
     "@railway/map-schema": "workspace:*",
     "@railway/protocol": "workspace:*",

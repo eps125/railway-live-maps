@@ -107,6 +107,9 @@ export interface MapRendererProps {
   /** Milestone 82: berths to colour by their train's TRUST lateness band (the public "Delay
    * colours" toggle). A berth absent here keeps the normal occupied colour. */
   delayBands?: Record<string, DelayBand>;
+  /** 2026-12-01: the "Delay colours" option itself, for the train panel — it draws delay colour
+   * only while this is on. */
+  delayColours?: boolean;
   /** Milestone 31: jump to and centre the initial view on this element (a places-search
    * click-through) instead of the remembered/default view. Only evaluated on first mount —
    * subsequent identical prop values don't re-centre a view the visitor has since panned away
@@ -1447,6 +1450,7 @@ export function MapRenderer({
   showEmptyBerths = true,
   showSignalNumbers = false,
   delayBands = EMPTY_RECORD,
+  delayColours = false,
   centerElementId,
   atIso = null,
   highlightElementIds = EMPTY_IDS,
@@ -2227,6 +2231,7 @@ export function MapRenderer({
           lost={selection?.lost ?? null}
           nearbyTiplocs={nearbyTiplocs}
           platformTiploc={platformTiploc}
+          delayColours={delayColours}
           onClose={() => setSelection(null)}
         />
       ) : null}

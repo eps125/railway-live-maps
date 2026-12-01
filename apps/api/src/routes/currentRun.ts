@@ -663,12 +663,21 @@ export async function registerCurrentRunRoutes(
           if (change.tiploc) tiplocsNeeded.add(change.tiploc);
         }
         const nameByTiploc = new Map<string, string>();
+        // Every schedule TIPLOC's STANOX, to name a TRUST report (which only carries a STANOX) by
+        // the place on this train's own schedule — see `movementLocationName` below.
+        const scheduleStanoxByTiploc = new Map<string, string>();
         if (tiplocsNeeded.size > 0) {
-          const nameResult = await pool.query<{ tiploc: string; name: string | null }>(
-            `select tiploc, name from location_reference where tiploc = any($1::text[])`,
-            [[...tiplocsNeeded]],
-          );
-          for (const row of nameResult.rows) if (row.name) nameByTiploc.set(row.tiploc, row.name);
+          const nameResult = await pool.query<{
+            tiploc: string;
+            name: string | null;
+            stanox: string | null;
+          }>(`select tiploc, name, stanox from location_reference where tiploc = any($1::text[])`, [
+            [...tiplocsNeeded],
+          ]);
+          for (const row of nameResult.rows) {
+            if (row.name) nameByTiploc.set(row.tiploc, row.name);
+            if (row.stanox) scheduleStanoxByTiploc.set(row.tiploc, row.stanox);
+          }
           if (runMovements.length > 0) {
             const stanoxResult = await pool.query<{ tiploc: string; stanox: string }>(
               `select tiploc, stanox from location_reference
@@ -678,13 +687,30 @@ export async function registerCurrentRunRoutes(
             for (const row of stanoxResult.rows) stanoxByTiploc.set(row.tiploc, row.stanox);
           }
         }
+        // 2026-12-01 fix (owner: 1S90 at Preston, "arrived UP GOODS LOOP" — it never went near the
+        // loop): TRUST reports a STANOX, and one STANOX can cover several TIPLOCs (Preston's 30120
+        // is PRST, PRSTN4B "No 4 Bay Platform" and PRSTUGL "Up Goods Loop"). `limit 1` named
+        // whichever came back first. Name it after the TIPLOC on this train's own schedule at that
+        // STANOX; failing that, prefer a public station (a CRS not starting with X) over a loop,
+        // bay or siding, then the shortest TIPLOC (the parent location's, by CORPUS convention).
         let movementLocationName: string | null = null;
         if (latestMovement?.loc_stanox) {
-          const byStanox = await pool.query<{ name: string | null }>(
-            `select name from location_reference where stanox = $1 limit 1`,
-            [latestMovement.loc_stanox],
+          const onSchedule = locations.find(
+            (l) => scheduleStanoxByTiploc.get(l.tiploc_code) === latestMovement.loc_stanox,
           );
-          movementLocationName = byStanox.rows[0]?.name ?? null;
+          movementLocationName = onSchedule
+            ? (nameByTiploc.get(onSchedule.tiploc_code) ?? null)
+            : null;
+          if (!movementLocationName) {
+            const byStanox = await pool.query<{ name: string | null }>(
+              `select name from location_reference
+               where stanox = $1 and name is not null
+               order by (crs is not null and crs !~ '^X') desc, length(tiploc), tiploc
+               limit 1`,
+              [latestMovement.loc_stanox],
+            );
+            movementLocationName = byStanox.rows[0]?.name ?? null;
+          }
         }
 
         const flags = latestMovement ? decodeTrustMovementFlags(latestMovement.flags) : null;

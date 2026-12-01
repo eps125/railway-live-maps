@@ -2075,6 +2075,42 @@ describe("GET /api/v1/td/areas/:tdArea/berths/:berth/current-run (integration)",
       }
     });
 
+    it("names the last report after this train's own stop when its STANOX is shared (2026-12-01)", async () => {
+      // Preston's STANOX is shared by PRST, PRSTN4B and PRSTUGL ("Up Goods Loop"); 1S90 at Preston
+      // was reported as "arrived UP GOODS LOOP". The loop's TIPLOC is the shorter one here, so
+      // only the schedule-based choice gets this right.
+      const area = uniqueArea();
+      const stanox = randomUUID().replace(/-/g, "").slice(0, 5);
+      const station = `ST${randomUUID().replace(/-/g, "").slice(0, 5).toUpperCase()}`;
+      const loop = `L${randomUUID().replace(/-/g, "").slice(0, 3).toUpperCase()}`;
+      await seedLocationReference(loop, "UP GOODS LOOP", stanox);
+      await seedLocationReference(station, "SHARED STATION", stanox);
+      await seedSmartBerthStep(area, "0063", stanox);
+      await seedOccupiedBerth(area, "0063", "1X63");
+      const today = londonTodayDateString();
+      const scheduleId = await seedScheduleForDateRange("1X63", "P", today, today);
+      await seedScheduleLocation(scheduleId, 1, station, "LO", { departure: "2359" });
+      const trustId = await seedActivation(scheduleId, "1X63");
+      await seedMovement(trustId, stanox, LATE_DEPARTURE, 3);
+
+      const app = await buildApp();
+      try {
+        const token = await createSession(
+          fakeRedis,
+          { userId: randomUUID(), username: "test-admin", role: "admin" } as SessionData,
+          SESSION_TTL_SECONDS,
+        );
+        const response = await app.inject({
+          method: "GET",
+          url: `/api/v1/td/areas/${area}/berths/0063/current-run`,
+          headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+        });
+        expect(response.json().delay.lastReport.locationName).toBe("SHARED STATION");
+      } finally {
+        await app.close();
+      }
+    });
+
     it("shows a held-train estimate carried from an earlier berth, marked estimated", async () => {
       const { area, trustId } = await seedMatchedRun("0062", "1X62");
       const activation = await pool.query<{ created: Date }>(

@@ -6102,5 +6102,10 @@ new-layout panel (`popup.new_layout`) is now:
       finished-here rule extended to ties broken by TRUST — docs/adr/0006 addendum
       "authored station berths". Euston's 52 uncovered platform berths tagged on the `euston`
       module draft (owner publishes).
+- [x] 2026-12-01 fix (owner: 1S90 at Preston "arrived UP GOODS LOOP"): a TRUST report carries only
+      a STANOX, and 329 STANOXes are shared by more than one TIPLOC (Preston's 30120: PRST,
+      PRSTN4B, PRSTUGL). The popup's last report is now named after the TIPLOC on the train's own
+      schedule at that STANOX, else a public station (non-X CRS) before a loop, bay or siding —
+      not whichever row `limit 1` returned.
 - The classic layout is unchanged. The bar has no distances (we hold no mileages), so it is by
   time.

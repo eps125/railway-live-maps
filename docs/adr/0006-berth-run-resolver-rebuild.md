@@ -289,3 +289,44 @@ new anonymous path. `RunPopup.tsx` split into `FullEffectiveDetail`/`PublicEffec
 components so TypeScript's control-flow narrowing on the discriminated `FullCurrentRunResponse |
 PublicCurrentRunResponse` union actually applies (a flat boolean check on a separately-extracted
 `effective` variable does not carry that narrowing).
+
+## Addendum — authored station berths as position evidence (2026-12-01)
+
+Owner request, after trains standing in Euston's platforms kept showing as ambiguous. The known
+limitation recorded in the Milestone 35 addendum above ("the author-supplied `berth.crs`/
+`stationId` schema hooks are still not consulted … a berth SMART doesn't cover gets no
+`station_berth_timetable` tier at all") is now closed, using the existing ADR 0004 D6 hooks rather
+than anything station-specific (owner: reuse the station berth feature so it works wherever the
+problem appears).
+
+- **The gap**: Network Rail's SMART lags resignalling. At Euston (WY, Wembley Main Line) it covers
+  only the arrival (X001–X016) and departure (A001–A016) berths; the 52 other platform-area berths
+  TD reports trains standing in (B001–B016, C008–C011, P001–P016, Q001–Q016) have no SMART rows,
+  so a train set up in a platform without an inherited link was matched by headcode alone,
+  nationwide, and came back ambiguous (e.g. 1P04: 17 candidates).
+- **Rule**: `berthPositionTiplocs` — SMART first; only where SMART has nothing for the berth, the
+  TIPLOC(s) of the station the berth is authored as part of on a live (effective, published) map:
+  `berth.stationId` → that station element's `tiploc`, else its `crs`, else the berth's own
+  `crs`, resolved through `location_reference`. SMART always wins where it has the berth. The
+  result reports `positionSource` (`smart` / `station_berth`), and the popup note says plainly
+  when scoping came from the map rather than SMART. Everything downstream is unchanged: the
+  candidate search, TRUST activation, STP precedence, the `station_berth_timetable` tier and
+  rule 7 all apply exactly as for a SMART-scoped berth.
+- **Source and cost**: `packages/database/src/stationBerths.ts` reads the current published
+  bundles (17 versions, ~1 MB, 18 ms on 2026-12-01) into an in-memory index, cached for five
+  minutes per process, so a newly published map takes effect within that. No table or migration:
+  a first attempt to read the hooks in SQL per berth took 16 s because it unpacked each bundle per
+  binding; read once and indexed in memory it is negligible.
+- **Terminating trains**: replaying Euston showed the 1M11 Caledonian Sleeper, just terminated,
+  set aside as "already passed Euston", leaving eleven other 1M11 schedules tied. The existing
+  owner rule that brings back a run which finished at this berth's location (2026-11-01) now also
+  applies when the rest tie, but only when TRUST activation picks it — a tie is never broken by
+  the timetable alone. This applies to SMART-scoped berths too.
+- **Measured** (today's first 400 occupancies of the 52 Euston berths, resolved one minute after
+  entry, with Euston's berths tagged): matched 59 → 399, ambiguous 341 → 1. Of those with a stored
+  link, 131 agree; 5 differ, all where the stored link was itself a headcode-only pick or a
+  same-headcode sleeper variant (a stored link always takes precedence on the live path). Two
+  matches changed train, both corrections: 5A83 from an Aberdeen working to Euston's, 1F11 from
+  Faversham–St Pancras to Euston–Liverpool.
+- **Authoring**: the 52 Euston berths were tagged with London Euston on the `euston` module draft
+  (revision 29 → 30); it applies once the owner publishes the module.

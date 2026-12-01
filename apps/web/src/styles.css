@@ -1505,6 +1505,9 @@ button.map-page__mode:hover {
   border: 0;
   background: none;
   justify-content: flex-end;
+  /* 2026-12-01 fix: centred on a 0-height bar the button stuck half out above the panel, where
+     the map frame clipped it. */
+  align-items: flex-start;
   overflow: visible;
   z-index: 2;
 }
@@ -1825,6 +1828,31 @@ button.map-page__mode:hover {
   text-align: center;
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* 2026-12-01 (owner): arrival and departure on their own lines — the pair reads as one stop. */
+.run-popup__stop--arr {
+  border-bottom-color: transparent;
+}
+
+.run-popup__stop--dep {
+  padding-top: 0;
+}
+
+.run-popup__stop-kind {
+  margin-left: 0.35rem;
+  color: var(--color-text-faint);
+  font-size: 0.68rem;
+}
+
+.run-popup__stop--dep .run-popup__stop-kind {
+  margin-left: 0;
+}
+
+/* 2026-12-01: a platform other than the booked one (the map's berth, or TRUST) stands out. */
+.run-popup__stop-platform--changed {
+  color: var(--color-text);
+  font-weight: 700;
 }
 
 .run-popup__stop-time,

@@ -13,6 +13,7 @@ import {
   type ServiceDateChoice,
 } from "@railway/domain";
 import type { Queryable } from "./checkpoint.js";
+import { stationBerthTiplocs } from "./stationBerths.js";
 
 /**
  * Milestone 34/35 (docs/adr/0006) + Milestone 39 (docs/adr/0007): the garner-backed run-matching
@@ -130,6 +131,25 @@ export async function tiplocsForStanoxes(pool: Queryable, stanoxes: string[]): P
     [stanoxes],
   );
   return result.rows.map((row) => row.tiploc);
+}
+
+/**
+ * Where a berth is, as TIPLOCs, for position-scoping (docs/adr/0006): its SMART STANOX(es) first;
+ * where SMART has nothing for the berth, the station it is authored as part of on a live map
+ * (`stationBerthTiplocs`, 2026-12-01 addendum). SMART wins whenever it has the berth, so an
+ * authored station never narrows a berth SMART already places. Empty: no position evidence.
+ */
+export async function berthPositionTiplocs(
+  pool: Queryable,
+  tdArea: string,
+  berth: string,
+): Promise<{ tiplocs: string[]; source: "smart" | "station_berth" | null }> {
+  const smart = await tiplocsForStanoxes(pool, await berthStanoxes(pool, tdArea, berth));
+  if (smart.length > 0) return { tiplocs: smart, source: "smart" };
+  const authored = await stationBerthTiplocs(pool, tdArea, berth);
+  return authored.length > 0
+    ? { tiplocs: authored, source: "station_berth" }
+    : { tiplocs: [], source: null };
 }
 
 /** Milestone 34 (docs/adr/0006): candidate `cif_schedules` for a headcode running on any of
@@ -858,6 +878,9 @@ export interface FreshResolutionResult {
   matchBasis:
     "trust_activation" | "stp_precedence" | "station_berth_timetable" | "headcode_only" | null;
   positionScoped: boolean;
+  /** What placed the berth when `positionScoped`: SMART, or (2026-12-01) the station it is
+   * authored as part of on a live map, where SMART has nothing for it. */
+  positionSource: "smart" | "station_berth" | null;
   effectiveRow: CandidateScheduleRow | null;
   isSolidMatch: boolean;
   candidateSchedules: ReturnType<typeof buildCandidateSchedules>;
@@ -901,8 +924,7 @@ export async function resolveFreshRunMatch(
   const yesterday = previousCalendarDate(today);
   const serviceDates = [today, yesterday] as const;
 
-  const stanoxes = await berthStanoxes(pool, tdArea, berth);
-  const tiplocs = await tiplocsForStanoxes(pool, stanoxes);
+  const { tiplocs, source: positionSource } = await berthPositionTiplocs(pool, tdArea, berth);
   const positionScoped = tiplocs.length > 0;
 
   const headcodeMatchedRows = await queryCandidateSchedules(pool, headcode, serviceDates, tiplocs);
@@ -1079,7 +1101,14 @@ export async function resolveFreshRunMatch(
   // still the train standing here (a layover or stabling berth), so it is the answer rather than
   // `unmatched`. Only a run that ended at this berth's own location; one that went on elsewhere
   // (Carlisle 2C38: Saturday's run ended at Whitehaven) is never brought back.
-  if (matchResult.status === "unmatched" && finishedHereScheduleIds.size > 0) {
+  //
+  // 2026-12-01: also when the rest *tie*, provided TRUST picks the run that finished here. Found
+  // replaying Euston's platform berths with authored station berths: the 1M11 Caledonian Sleeper,
+  // just terminated, was set aside as "already passed Euston", leaving eleven other 1M11
+  // schedules tied — ambiguous, for the one train whose arrival TRUST had just reported. A tie is
+  // only broken by TRUST's own activation, never by the timetable alone (rule 7).
+  if (matchResult.status !== "matched" && finishedHereScheduleIds.size > 0) {
+    const wasAmbiguous = matchResult.status === "ambiguous";
     const fallback = runMatch(
       new Set(
         [...(alreadyPassedScheduleIds ?? [])].filter((id) => !finishedHereScheduleIds.has(id)),
@@ -1087,7 +1116,8 @@ export async function resolveFreshRunMatch(
     );
     if (
       fallback.status === "matched" &&
-      finishedHereScheduleIds.has(fallback.selected.scheduleId)
+      finishedHereScheduleIds.has(fallback.selected.scheduleId) &&
+      (!wasAmbiguous || fallback.basis === "trust_activation")
     ) {
       matchResult = fallback;
     }
@@ -1144,6 +1174,7 @@ export async function resolveFreshRunMatch(
     matchStatus: matchResult.status,
     matchBasis,
     positionScoped,
+    positionSource,
     effectiveRow,
     isSolidMatch,
     candidateSchedules,

@@ -1,7 +1,14 @@
 import { act, fireEvent, render as rtlRender, screen, within } from "@testing-library/react";
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RunPopup, journeyProgress, placeCase, trainPosition, variation } from "./RunPopup.js";
+import {
+  CARRY_MATCH_MS,
+  RunPopup,
+  journeyProgress,
+  placeCase,
+  trainPosition,
+  variation,
+} from "./RunPopup.js";
 import { PermissionsProvider } from "../auth/permissions.js";
 
 /** 2026-10-30: berth and TD references are `popup.berth_codes`; the tests written before it hold
@@ -1701,6 +1708,109 @@ describe("RunPopup final design (2026-12-01)", () => {
       </NewLayout>,
     );
   }
+
+  it("never calls a matched train 'not identified' when the viewer can't see its route", async () => {
+    // Without popup.origin_destination the API leaves the route out of a matched answer.
+    const body = y63(0, "on_time") as unknown as { effective: Record<string, unknown> };
+    for (const key of [
+      "originTiploc",
+      "originName",
+      "destinationTiploc",
+      "destinationName",
+      "operatorCode",
+    ]) {
+      delete body.effective[key];
+    }
+    show(body, false);
+    expect(await screen.findByText("1Y63")).toHaveClass("run-popup__headcode");
+    expect(screen.queryByText("Train not identified")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Journey" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("keeps a followed train identified across a step while the server catches up", async () => {
+    const ambiguous = baseBody({
+      headcode: "1Y63",
+      description: "1Y63",
+      matchStatus: "ambiguous",
+      candidateSchedules: [],
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) =>
+        Promise.resolve(jsonResponse(url.includes("/0107/") ? y63(0, "on_time") : ambiguous)),
+      ),
+    );
+    const popup = (berth: string) => (
+      <NewLayout berthCodes={false}>
+        <RunPopup
+          elementId={berth}
+          displayName={berth}
+          tdArea="PX"
+          berth={berth}
+          onClose={() => {}}
+        />
+      </NewLayout>
+    );
+    const { rerender } = render(popup("0107"));
+    expect(
+      await screen.findByText("Manchester Airport", { selector: ".run-popup__route" }),
+    ).toBeInTheDocument();
+
+    // The train steps into 0111, whose link isn't written yet: the server says ambiguous.
+    rerender(popup("0111"));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(
+      screen.getByText("Manchester Airport", { selector: ".run-popup__route" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("More than one possible train")).not.toBeInTheDocument();
+
+    // Still ambiguous long after the step: that is real, and shows.
+    const now = Date.now();
+    const spy = vi.spyOn(Date, "now").mockReturnValue(now + CARRY_MATCH_MS + 1000);
+    rerender(popup("0111"));
+    expect(await screen.findByText("More than one possible train")).toBeInTheDocument();
+    spy.mockRestore();
+  });
+
+  it("lists a stop's arrival and departure as separate lines, each with its own times", async () => {
+    show(y63(18, "minor"), false);
+    await screen.findByText("Blackpool North");
+    const journey = screen.getByRole("region", { name: "Journey" });
+    const preston = within(journey).getByText("Preston").closest("li")!;
+    expect(preston).toHaveTextContent("arr");
+    expect(preston).toHaveTextContent("11:49");
+    expect(preston).toHaveTextContent("12:25");
+    const dep = preston.nextElementSibling!;
+    expect(dep).toHaveTextContent("dep");
+    expect(dep).toHaveTextContent("11:51");
+    expect(dep).toHaveTextContent("12:27");
+    expect(dep).toHaveTextContent("+18");
+  });
+
+  it("shows the platform the map has the train's berth on, ahead of its booked one", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(jsonResponse(y63(0, "on_time")))),
+    );
+    render(
+      <NewLayout berthCodes={false}>
+        <RunPopup
+          elementId="b"
+          displayName="0108"
+          tdArea="PX"
+          berth="0108"
+          platformTiploc="LEYLAND"
+          berthPlatform="3"
+          onClose={() => {}}
+        />
+      </NewLayout>,
+    );
+    // Booked platform 2 at Leyland; the berth is on platform 3 and TRUST hasn't reported one.
+    expect(await screen.findByText("At Leyland, platform 3")).toHaveClass("run-popup__where");
+    expect(screen.getByTitle("Booked platform 2")).toHaveTextContent("3");
+  });
 
   it("writes variation the railway way: +18, RT, and a minus sign for early", () => {
     expect(variation(18)).toBe("+18");

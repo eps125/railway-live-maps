@@ -6086,5 +6086,21 @@ new-layout panel (`popup.new_layout`) is now:
 - [x] Tests: `variation`, `journeyProgress`, no Following label, the coach count, act/exp only when
       different, colour only with Delay colours on, the bar carrying no names or marker; earlier
       new-layout tests updated for the header, tabs and units.
+- [x] Follow-ups the same evening (owner): the unit table is just unit number and vehicles (no
+      class column); "Train not identified" follows the match status, not whether the viewer may
+      see the route; and a followed train keeps its identification across a step while the server
+      catches up (`CARRY_MATCH_MS`, 90 s). On production a step's link lands a median 2 s after
+      the step but up to ~60 s later, and a berth with no SMART coverage asked in that gap
+      answers "ambiguous" from the headcode alone. The popup follows only when exactly one berth
+      shows the headcode, and after 90 s the server's own answer shows, real ambiguity included.
+- [x] 2026-12-01 (owner, later): arrival and departure as separate lines where they differ; the
+      platform the map shows the train's berth on (`platformAtBerth`, from the map's platform
+      numbers and which face of the island the berth is on) ahead of the booked one until TRUST
+      reports one — Preston 1M63 in P3 was showing its booked platform; the close button no longer
+      sits half above the panel, where the map frame clipped it.
+- [x] Authored station berths as resolver position evidence where SMART has none, and the
+      finished-here rule extended to ties broken by TRUST — docs/adr/0006 addendum
+      "authored station berths". Euston's 52 uncovered platform berths tagged on the `euston`
+      module draft (owner publishes).
 - The classic layout is unchanged. The bar has no distances (we hold no mileages), so it is by
   time.

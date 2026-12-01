@@ -3,7 +3,12 @@ import Fastify from "fastify";
 import fastifyCookie from "@fastify/cookie";
 import type { Redis } from "ioredis";
 import { afterAll, describe, expect, it } from "vitest";
-import { createPool, PERMISSION_KEYS, type Permission } from "@railway/database";
+import {
+  createPool,
+  PERMISSION_KEYS,
+  resetStationBerthCache,
+  type Permission,
+} from "@railway/database";
 import { TD_PROJECTION_VERSION } from "@railway/domain";
 import { registerCurrentRunRoutes } from "./currentRun.js";
 import {
@@ -783,6 +788,60 @@ describe("GET /api/v1/td/areas/:tdArea/berths/:berth/current-run (integration)",
         expect(body.effective.scheduleId).toBe(String(nearId));
       } finally {
         await app.close();
+      }
+    });
+
+    it("scopes by the station a berth is authored as part of when SMART has nothing for it (2026-12-01)", async () => {
+      const area = uniqueArea();
+      const nearTiploc = `SB${randomUUID().replace(/-/g, "").slice(0, 4).toUpperCase()}`;
+      const farTiploc = `FB${randomUUID().replace(/-/g, "").slice(0, 4).toUpperCase()}`;
+      // No SMART row for this berth at all (Euston's P/Q/B/C platform berths, for real).
+      await seedOccupiedBerth(area, "0008", "1P04");
+      const nearId = await seedSchedule("1P04", "P");
+      await seedScheduleLocation(nearId, 1, nearTiploc, "LO", { departure: "0900" });
+      const farId = await seedSchedule("1P04", "P");
+      await seedScheduleLocation(farId, 1, farTiploc, "LO", { departure: "0900" });
+
+      // A live map draws berth 0008 as part of a station carrying nearTiploc.
+      const slug = `stn-berth-${randomUUID().slice(0, 8)}`;
+      const map = await pool.query<{ id: string }>(
+        `insert into map (slug, name) values ($1, $1) returning id`,
+        [slug],
+      );
+      const bundle = {
+        berthBindingIndex: { [`${area}|0008`]: "b1" },
+        elementsById: {
+          b1: { id: "b1", type: "berth", stationId: "st" },
+          st: { id: "st", type: "station", name: "Test Station", tiploc: nearTiploc },
+        },
+      };
+      await pool.query(
+        `insert into map_version (map_id, version_number, canonical_document, compiled_runtime_bundle,
+                                  effective_from, published_by, schema_version, checksum)
+         values ($1, 1, '{}', $2, now() - interval '1 hour', 'test', 1, $3)`,
+        [map.rows[0]!.id, JSON.stringify(bundle), randomUUID()],
+      );
+      resetStationBerthCache();
+
+      const app = await buildApp();
+      try {
+        const response = await app.inject({
+          method: "GET",
+          url: `/api/v1/td/areas/${area}/berths/0008/current-run`,
+          headers: await authHeaders(),
+        });
+        expect(response.statusCode).toBe(200);
+        const body = response.json();
+        expect(body.positionScoped).toBe(true);
+        expect(body.matchStatus).toBe("matched");
+        expect(body.candidateSchedules).toHaveLength(1);
+        expect(body.effective.scheduleId).toBe(String(nearId));
+        expect(body.note).toContain("map-authored");
+      } finally {
+        await app.close();
+        await pool.query(`delete from map_version where map_id = $1`, [map.rows[0]!.id]);
+        await pool.query(`delete from map where id = $1`, [map.rows[0]!.id]);
+        resetStationBerthCache();
       }
     });
 

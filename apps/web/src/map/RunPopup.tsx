@@ -225,6 +225,8 @@ export interface RunPopupProps {
   /** 2026-11-30: TIPLOC of the station whose platform the train's berth is drawn against, if any
    * (`platformStationTiploc`) — the train is then "at" that station, not "near" it. */
   platformTiploc?: string | null;
+  /** 2026-12-01: the platform the map shows that berth on (`platformAtBerth`), if any. */
+  berthPlatform?: string | null;
   /** 2026-12-01: the map's Delay colours option. The new layout draws delay colour (its top edge,
    * the journey bar, the lateness) only while it is on. */
   delayColours?: boolean;
@@ -674,7 +676,6 @@ function UnitsLine({ units }: { units: UnitAllocationEntry[] }): JSX.Element | n
           <thead>
             <tr>
               <th>Unit</th>
-              <th>Class</th>
               <th>Vehicles</th>
             </tr>
           </thead>
@@ -682,7 +683,6 @@ function UnitsLine({ units }: { units: UnitAllocationEntry[] }): JSX.Element | n
             {units.map((unit) => (
               <tr key={`${unit.position}-${unit.unitNo}`}>
                 <td>{unit.unitNo}</td>
-                <td>{unit.fleetId}</td>
                 <td className="run-popup__vehicles">{unit.vehicles.join(" ")}</td>
               </tr>
             ))}
@@ -706,12 +706,15 @@ function JourneyList({
   position,
   currentLate,
   estimated,
+  herePlatform = null,
 }: {
   rows: JourneyRow[];
   lastReported: number;
   position: TrainPosition | null;
   currentLate: number | null;
   estimated: boolean;
+  /** The platform the map shows the train standing at, for its stop's row (beats the booking). */
+  herePlatform?: string | null;
 }): JSX.Element | null {
   const callCount = rows.filter((row) => row.isCall).length;
   const [showPasses, setShowPasses] = useState(callCount < 6);
@@ -731,9 +734,40 @@ function JourneyList({
   const forecastLate = currentLate ?? 0;
   let showedExpected = false;
 
-  const items: JSX.Element[] = visible.map((row) => {
-    const report = row.report;
-    const ahead = !report && row.index > lastReported;
+  // 2026-12-01 (owner): a stop whose booked arrival and departure differ is two lines — arrival,
+  // then departure — each with its own actual or expected time and variation. A stop booked to
+  // arrive and leave in the same minute, an origin, a destination and a pass stay one line.
+  type Line = { row: JourneyRow; kind: "arr" | "dep" | null };
+  const lines: Line[] = visible.flatMap((row): Line[] => {
+    const arr = row.loc.arrivalPublic ?? row.loc.arrivalWorking;
+    const dep = row.loc.departurePublic ?? row.loc.departureWorking;
+    const split =
+      row.isCall && row.loc.locationType === "intermediate" && arr && dep && arr !== dep;
+    return split
+      ? [
+          { row, kind: "arr" },
+          { row, kind: "dep" },
+        ]
+      : [{ row, kind: null }];
+  });
+
+  const items: JSX.Element[] = lines.map(({ row, kind }) => {
+    const running = row.loc.running ?? null;
+    const report =
+      kind === "arr"
+        ? (running?.arrival ?? null)
+        : kind === "dep"
+          ? (running?.departure ?? null)
+          : row.report;
+    const bookedRaw =
+      kind === "arr"
+        ? (row.loc.arrivalPublic ?? row.loc.arrivalWorking)
+        : kind === "dep"
+          ? (row.loc.departurePublic ?? row.loc.departureWorking)
+          : row.booked;
+    // Ahead of the train: not yet reported at this line (an arrival reported, the departure not,
+    // means the train is standing here — its departure is still to come).
+    const ahead = !report && (row.index > lastReported || (kind === "dep" && !running?.departure));
     let actual: ReactNode = null;
     let varText: ReactNode = null;
     if (report) {
@@ -742,7 +776,7 @@ function JourneyList({
       actual = <span className={cls}>{hhmm(report.actual)}</span>;
       if (late !== null) varText = <span className={cls}>{variation(late)}</span>;
     } else if (ahead && hasRunning) {
-      const booked = bookedMinutes(row.booked);
+      const booked = bookedMinutes(bookedRaw);
       if (forecastLate > 0 && booked !== null) {
         showedExpected = true;
         actual = (
@@ -753,33 +787,48 @@ function JourneyList({
       }
       varText = <span className="run-popup__expected">{variation(Math.max(forecastLate, 0))}</span>;
     }
-    const platform = cleanPlatform(report?.platform) ?? cleanPlatform(row.loc.platform);
     const isHere = row.index === atIndex;
+    const bookedPlatform = cleanPlatform(row.loc.platform);
+    const platform =
+      cleanPlatform(report?.platform) ??
+      cleanPlatform(row.report?.platform) ??
+      (isHere ? herePlatform : null) ??
+      bookedPlatform;
+    const platformChanged =
+      kind !== "dep" && platform !== null && bookedPlatform !== null && platform !== bookedPlatform;
     return (
       <li
-        key={row.loc.seqNo}
+        key={`${row.loc.seqNo}${kind ?? ""}`}
         className={[
           "run-popup__stop",
           row.index <= lastReported && !isHere ? "run-popup__stop--passed" : "",
           row.isCall ? "" : "run-popup__stop--pass",
           isHere ? "run-popup__stop--here" : "",
+          kind === "arr" ? "run-popup__stop--arr" : "",
+          kind === "dep" ? "run-popup__stop--dep" : "",
         ]
           .filter(Boolean)
           .join(" ")}
-        aria-current={isHere ? "location" : undefined}
+        aria-current={isHere && kind !== "dep" ? "location" : undefined}
       >
         <span className="run-popup__stop-name">
-          {placeName(row.loc.tiploc, row.loc.locationName)}
+          {kind === "dep" ? null : placeName(row.loc.tiploc, row.loc.locationName)}
+          {kind ? <span className="run-popup__stop-kind">{kind}</span> : null}
         </span>
-        <span className="run-popup__stop-platform">{platform}</span>
-        <span className="run-popup__stop-time">{formatTime(row.booked)}</span>
+        <span
+          className={`run-popup__stop-platform${platformChanged ? " run-popup__stop-platform--changed" : ""}`}
+          title={platformChanged ? `Booked platform ${bookedPlatform}` : undefined}
+        >
+          {kind === "dep" ? null : platform}
+        </span>
+        <span className="run-popup__stop-time">{formatTime(bookedRaw)}</span>
         {hasRunning ? <span className="run-popup__stop-time">{actual}</span> : null}
         {hasRunning ? <span className="run-popup__stop-var">{varText}</span> : null}
       </li>
     );
   });
   if (position && atIndex === null) {
-    const at = visible.filter((row) => row.index <= position.after).length;
+    const at = lines.filter(({ row }) => row.index <= position.after).length;
     items.splice(
       at,
       0,
@@ -1111,12 +1160,15 @@ function TrainCard({
   data,
   nearbyTiplocs,
   platformTiploc,
+  berthPlatform,
   delayColours,
   nowMs,
 }: {
   data: CurrentRunResponse;
   nearbyTiplocs: readonly string[];
   platformTiploc: string | null;
+  /** The platform the map shows the train's berth on (`platformAtBerth`), if any. */
+  berthPlatform: string | null;
   delayColours: boolean;
   nowMs: number;
 }): JSX.Element {
@@ -1146,8 +1198,12 @@ function TrainCard({
   );
 
   const here = position?.atIndex !== undefined ? rows[position.atIndex] : undefined;
+  // 2026-12-01 (owner: in Preston platform 3, shown as its booked 6): where the map shows which
+  // platform the train's berth is on, that beats the booking until TRUST reports one.
+  const mapPlatform =
+    here && platformTiploc !== null && here.loc.tiploc === platformTiploc ? berthPlatform : null;
   const herePlatform = here
-    ? (cleanPlatform(here.report?.platform) ?? cleanPlatform(here.loc.platform))
+    ? (cleanPlatform(here.report?.platform) ?? mapPlatform ?? cleanPlatform(here.loc.platform))
     : null;
   const where = position
     ? `${position.text}${herePlatform && here?.isCall ? `, platform ${herePlatform}` : ""}`
@@ -1160,7 +1216,10 @@ function TrainCard({
       : data.delay?.lastReport
         ? reportSentence(data.delay.lastReport)
         : null);
-  const unidentified = !hasRoute;
+  // 2026-12-01 fix: "not identified" follows the match, not whether this viewer may see the
+  // route — a matched train shown to a viewer without `popup.origin_destination` read "Train not
+  // identified".
+  const unidentified = data.matchStatus !== "matched";
   const [tab, setTab] = useState<"journey" | "details">(
     unidentified || rows.length === 0 ? "details" : "journey",
   );
@@ -1194,13 +1253,13 @@ function TrainCard({
               </div>
             </div>
           </div>
-        ) : (
+        ) : unidentified ? (
           <div className="run-popup__place run-popup__route">
             {data.matchStatus === "ambiguous"
               ? "More than one possible train"
               : "Train not identified"}
           </div>
-        )}
+        ) : null}
         {fraction !== null && hasRoute ? (
           <JourneyStrip
             rows={rows}
@@ -1242,6 +1301,7 @@ function TrainCard({
             position={position}
             currentLate={currentLate}
             estimated={data.delay?.estimated ?? false}
+            herePlatform={mapPlatform}
           />
         ) : (
           <p className="map-inspector__note">No calling points for this train.</p>
@@ -1540,6 +1600,18 @@ interface MemberState {
   occupied: boolean | null;
 }
 
+/**
+ * 2026-12-01 (owner: trains "drop into ambiguous when stepping, then rematch"): after a step the
+ * server identifies the train in its new berth by inheriting the old berth's link, written by
+ * `run-lineage-daemon` once the history projector has the step — a median 2 s later on production,
+ * but up to a minute at worst. Asked in that gap, a berth with no SMART coverage answers from the
+ * headcode alone: ambiguous. The popup only follows a train when exactly one berth on the map shows
+ * its headcode (`followTrain`, the same physical evidence `step_chain` rests on), so for that same
+ * headcode it keeps showing the identification it already had until the server catches up — never
+ * longer than this, after which the server's own answer (genuine ambiguity included) shows.
+ */
+export const CARRY_MATCH_MS = 90_000;
+
 const LOST_TEXT: Record<NonNullable<FollowResult["lost"]>, string> = {
   gone: "This train has gone out of view of the map. Showing what was last known; the popup picks it up again if it reappears.",
   ambiguous:
@@ -1556,6 +1628,7 @@ function RunPopupMemberSection({
   showHeading,
   nearbyTiplocs,
   platformTiploc,
+  berthPlatform,
   newLayout,
   delayColours,
   nowMs,
@@ -1566,6 +1639,7 @@ function RunPopupMemberSection({
   showHeading: boolean;
   nearbyTiplocs: readonly string[];
   platformTiploc: string | null;
+  berthPlatform: string | null;
   newLayout: boolean;
   delayColours: boolean;
   nowMs: number;
@@ -1587,6 +1661,7 @@ function RunPopupMemberSection({
             data={data}
             nearbyTiplocs={nearbyTiplocs}
             platformTiploc={platformTiploc}
+            berthPlatform={berthPlatform}
             delayColours={delayColours}
             nowMs={nowMs}
           />
@@ -1608,12 +1683,19 @@ export function RunPopup({
   lost = null,
   nearbyTiplocs = [],
   platformTiploc = null,
+  berthPlatform = null,
   delayColours = false,
   onClose,
 }: RunPopupProps): JSX.Element | null {
   const resolvedMembers = members && members.length > 0 ? members : [{ tdArea, berth }];
   const membersKey = resolvedMembers.map(memberKey).join(",");
   const [statesByKey, setStatesByKey] = useState<Record<string, MemberState>>({});
+  // The most recent matched answer, for carrying a followed train across a step (`CARRY_MATCH_MS`).
+  const [lastMatched, setLastMatched] = useState<{
+    headcode: string;
+    data: CurrentRunResponse;
+    at: number;
+  } | null>(null);
   // Frozen per berth — see `atIso`'s own doc comment for why this doesn't follow the clock. When
   // the train steps to another berth the instant is taken afresh, during that render.
   const [frozen, setFrozen] = useState({ key: membersKey, atIso });
@@ -1662,6 +1744,9 @@ export function RunPopup({
         })
         .then((body) => {
           if (!cancelled && body) {
+            if (body.matchStatus === "matched" && frozenAtIso === null) {
+              setLastMatched({ headcode: body.headcode, data: body, at: Date.now() });
+            }
             setStatesByKey((prev) => ({
               ...prev,
               [key]: { data: body, error: null, occupied: true },
@@ -1796,8 +1881,16 @@ export function RunPopup({
       <div className="map-inspector__body">
         {lost ? <p className="map-inspector__lost">{LOST_TEXT[lost]}</p> : null}
         {displayMembers.map((member) => {
-          const state = statesByKey[memberKey(member)];
-          if (!state) return null;
+          const fetched = statesByKey[memberKey(member)];
+          if (!fetched) return null;
+          const carry =
+            !isHistorical &&
+            lastMatched !== null &&
+            fetched.data !== null &&
+            fetched.data.matchStatus !== "matched" &&
+            fetched.data.headcode === lastMatched.headcode &&
+            nowMs - lastMatched.at < CARRY_MATCH_MS;
+          const state = carry ? { ...fetched, data: lastMatched.data } : fetched;
           return (
             <RunPopupMemberSection
               key={memberKey(member)}
@@ -1806,6 +1899,7 @@ export function RunPopup({
               showHeading={showBerths && displayMembers.length > 1}
               nearbyTiplocs={nearbyTiplocs}
               platformTiploc={platformTiploc}
+              berthPlatform={berthPlatform}
               delayColours={delayColours}
               nowMs={nowMs}
               newLayout={newLayout}

@@ -199,6 +199,7 @@ export {
   TRUST_RUN_LEAD_SQL,
   TRUST_RUN_SPAN_SQL,
   findSchedulesByIdentityHeadcodeChange,
+  berthPositionTiplocs,
   type FreshResolutionResult,
   type OpenOccupancyRef,
   type OccupancyLink,
@@ -252,3 +253,10 @@ export {
   type ScheduleLocationRow,
   type EstimateChangeRow,
 } from "./heldDelays.js";
+export {
+  buildStationBerthIndex,
+  loadStationBerthIndex,
+  stationBerthTiplocs,
+  resetStationBerthCache,
+  STATION_BERTH_CACHE_MS,
+} from "./stationBerths.js";

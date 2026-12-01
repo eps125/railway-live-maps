@@ -57,7 +57,7 @@ import { RunPopup } from "./RunPopup.js";
 import {
   followTrain,
   nearbyPlaceTiplocs,
-  platformStationTiploc,
+  platformAtBerth,
   type FollowResult,
   type FollowedTrain,
 } from "./followTrain.js";
@@ -2159,23 +2159,27 @@ export function MapRenderer({
     [selectedRect, elements],
   );
   // 2026-11-30: the station whose platform the train's berth is drawn against, if any — so its
-  // popup says "At Preston", not "Near Preston", when it is standing in the platform.
-  const platformTiploc = useMemo(
+  // popup says "At Preston", not "Near Preston", when it is standing in the platform. 2026-12-01:
+  // and which platform, from the map's platform numbers, for before TRUST reports one.
+  const atPlatform = useMemo(
     () =>
       selectedRect
-        ? platformStationTiploc(
+        ? platformAtBerth(
             selectedRect,
             elements as Iterable<{
               type: string;
               x?: number;
               y?: number;
               tiploc?: string;
+              text?: string;
+              arrow?: string;
               points?: Array<{ x: number; y: number }>;
             }>,
           )
         : null,
     [selectedRect, elements],
   );
+  const platformTiploc = atPlatform?.tiploc ?? null;
 
   return (
     <div className="map-frame">
@@ -2231,6 +2235,7 @@ export function MapRenderer({
           lost={selection?.lost ?? null}
           nearbyTiplocs={nearbyTiplocs}
           platformTiploc={platformTiploc}
+          berthPlatform={atPlatform?.platform ?? null}
           delayColours={delayColours}
           onClose={() => setSelection(null)}
         />

@@ -72,52 +72,96 @@ export function nearbyPlaceTiplocs(
  * big station's name sits above the top platform, so the bottom one can be ~500 below it. */
 export const PLATFORM_STATION_DISTANCE = 700;
 
+type PlaceElement = {
+  type: string;
+  x?: number;
+  y?: number;
+  tiploc?: string;
+  text?: string;
+  arrow?: string;
+  points?: ReadonlyArray<{ x: number; y: number }>;
+};
+
 /**
- * 2026-11-30 (owner: a train standing at Preston said "Near Preston"): the TIPLOC of the station
- * whose platform the train's berth is drawn against, or null. A platform berth sits on a track
- * whose platform edge is 5 units off it, so its box touches or overlaps the platform's; the next
- * track out, with no platform face, is 20+ units clear. The station is the nearest station
- * element with a TIPLOC to that platform.
+ * 2026-11-30 (owner: a train standing at Preston said "Near Preston"): the station whose platform
+ * the train's berth is drawn against. A platform berth sits on a track whose platform edge is 5
+ * units off it, so its box touches or overlaps the platform's; the next track out, with no platform
+ * face, is 20+ units clear. The station is the nearest station element with a TIPLOC to that
+ * platform.
+ *
+ * 2026-12-01 (owner: a train in Preston platform 3 with no TRUST report yet showed its booked
+ * platform 6): also which platform it is, read from the map's platform numbers (ADR 0005 E3) on
+ * that platform — the face the berth is on decides between an island's two numbers: the lowest
+ * number when the berth is above the platform, the highest when below. A number whose arrow
+ * points the other way (it names the other face) is never picked.
  */
-export function platformStationTiploc(
+export function platformAtBerth(
   rect: { x: number; y: number; width: number; height: number },
-  elements: Iterable<{
-    type: string;
-    x?: number;
-    y?: number;
-    tiploc?: string;
-    points?: ReadonlyArray<{ x: number; y: number }>;
-  }>,
+  elements: Iterable<PlaceElement>,
   maxDistance = PLATFORM_STATION_DISTANCE,
-): string | null {
-  const platforms: Array<{ cx: number; cy: number }> = [];
-  const stations: Array<{ x: number; y: number; tiploc: string }> = [];
-  for (const element of elements) {
-    if (element.type === "station" && element.tiploc && element.x !== undefined) {
-      stations.push({ x: element.x, y: element.y ?? 0, tiploc: element.tiploc });
-    }
+): { tiploc: string | null; platform: string | null } | null {
+  const all = [...elements];
+  const stations = all.filter(
+    (e): e is PlaceElement & { x: number; tiploc: string } =>
+      e.type === "station" && !!e.tiploc && e.x !== undefined,
+  );
+  const numbers = all.filter(
+    (e): e is PlaceElement & { x: number; y: number; text: string } =>
+      e.type === "platformNumber" && !!e.text && e.x !== undefined && e.y !== undefined,
+  );
+  let touched: { left: number; right: number; top: number; bottom: number } | null = null;
+  for (const element of all) {
     if (element.type !== "platform" || !element.points || element.points.length === 0) continue;
     const xs = element.points.map((p) => p.x);
     const ys = element.points.map((p) => p.y);
-    const left = Math.min(...xs);
-    const right = Math.max(...xs);
-    const top = Math.min(...ys);
-    const bottom = Math.max(...ys);
+    const box = {
+      left: Math.min(...xs),
+      right: Math.max(...xs),
+      top: Math.min(...ys),
+      bottom: Math.max(...ys),
+    };
     // Most of the berth alongside the platform, and its box touching the platform's.
-    const overlapX = Math.min(right, rect.x + rect.width) - Math.max(left, rect.x);
-    const gapY = Math.max(top - (rect.y + rect.height), rect.y - bottom);
+    const overlapX = Math.min(box.right, rect.x + rect.width) - Math.max(box.left, rect.x);
+    const gapY = Math.max(box.top - (rect.y + rect.height), rect.y - box.bottom);
     if (overlapX >= rect.width / 2 && gapY <= 2) {
-      platforms.push({ cx: (left + right) / 2, cy: (top + bottom) / 2 });
+      touched = box;
+      break;
     }
   }
-  let best: { tiploc: string; distance: number } | null = null;
-  for (const platform of platforms) {
-    for (const station of stations) {
-      const distance = Math.hypot(station.x - platform.cx, station.y - platform.cy);
-      if (distance <= maxDistance && (!best || distance < best.distance)) {
-        best = { tiploc: station.tiploc, distance };
-      }
+  if (!touched) return null;
+
+  const cx = (touched.left + touched.right) / 2;
+  const cy = (touched.top + touched.bottom) / 2;
+  let tiploc: string | null = null;
+  let bestDistance = Infinity;
+  for (const station of stations) {
+    const distance = Math.hypot(station.x - cx, (station.y ?? 0) - cy);
+    if (distance <= maxDistance && distance < bestDistance) {
+      tiploc = station.tiploc;
+      bestDistance = distance;
     }
   }
-  return best?.tiploc ?? null;
+
+  const berthBelow = rect.y + rect.height / 2 > cy;
+  const wrongArrow = berthBelow ? "up" : "down";
+  const slack = 12;
+  const onPlatform = numbers.filter(
+    (n) =>
+      n.x >= touched.left - slack &&
+      n.x <= touched.right + slack &&
+      n.y >= touched.top - slack &&
+      n.y <= touched.bottom + slack &&
+      n.arrow !== wrongArrow,
+  );
+  onPlatform.sort((a, b) => (berthBelow ? b.y - a.y : a.y - b.y));
+  return { tiploc, platform: onPlatform[0]?.text ?? null };
+}
+
+/** The station TIPLOC only (see `platformAtBerth`). */
+export function platformStationTiploc(
+  rect: { x: number; y: number; width: number; height: number },
+  elements: Iterable<PlaceElement>,
+  maxDistance = PLATFORM_STATION_DISTANCE,
+): string | null {
+  return platformAtBerth(rect, elements, maxDistance)?.tiploc ?? null;
 }

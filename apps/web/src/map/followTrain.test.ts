@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { berthInfo } from "./liveCells.js";
-import { followTrain, nearbyPlaceTiplocs, platformStationTiploc } from "./followTrain.js";
+import {
+  followTrain,
+  nearbyPlaceTiplocs,
+  platformAtBerth,
+  platformStationTiploc,
+} from "./followTrain.js";
 import type { BerthState } from "./types.js";
 
 function berth(id: string, inhibitedBy?: string) {
@@ -103,5 +108,64 @@ describe("platformStationTiploc (2026-11-30)", () => {
     expect(
       platformStationTiploc({ x: 840, y: 190, width: 40, height: 20 }, elements.slice(1)),
     ).toBeNull();
+  });
+});
+
+describe("platformAtBerth (2026-12-01)", () => {
+  // Preston as drawn: island 205–225 with "1" above "2"; island 265–345 with "3" at the top and
+  // "4" at the bottom (and 3c/4c between).
+  const elements = [
+    { type: "station", x: 920, y: -20, tiploc: "PRST" },
+    {
+      type: "platform",
+      points: [
+        { x: 820, y: 205 },
+        { x: 1000, y: 205 },
+        { x: 1000, y: 225 },
+        { x: 820, y: 225 },
+      ],
+    },
+    {
+      type: "platform",
+      points: [
+        { x: 820, y: 265 },
+        { x: 1000, y: 265 },
+        { x: 1000, y: 345 },
+        { x: 820, y: 345 },
+      ],
+    },
+    { type: "platformNumber", x: 925, y: 210, text: "1" },
+    { type: "platformNumber", x: 895, y: 220, text: "2" },
+    { type: "platformNumber", x: 925, y: 270, text: "3" },
+    { type: "platformNumber", x: 900, y: 290, text: "3c" },
+    { type: "platformNumber", x: 900, y: 320, text: "4c" },
+    { type: "platformNumber", x: 895, y: 340, text: "4" },
+  ];
+
+  it("reads the platform off the face the berth is on", () => {
+    // Below the first island (PX 0107): platform 2. Above the second (PX 0108): platform 3.
+    expect(platformAtBerth({ x: 840, y: 220, width: 40, height: 20 }, elements)).toEqual({
+      tiploc: "PRST",
+      platform: "2",
+    });
+    expect(platformAtBerth({ x: 840, y: 250, width: 40, height: 20 }, elements)).toEqual({
+      tiploc: "PRST",
+      platform: "3",
+    });
+    // Below the second island: platform 4.
+    expect(platformAtBerth({ x: 840, y: 340, width: 40, height: 20 }, elements)?.platform).toBe(
+      "4",
+    );
+  });
+
+  it("never picks a number whose arrow names the other face, and is null off a platform", () => {
+    const arrowed = [
+      ...elements.filter((e) => e.text !== "2"),
+      { type: "platformNumber", x: 895, y: 222, text: "2", arrow: "up" },
+    ];
+    // The only number at the bottom now points up (it names the track above): fall back to "1"? No —
+    // "1" is the top number; nothing names the bottom face except arrows that say otherwise.
+    expect(platformAtBerth({ x: 840, y: 220, width: 40, height: 20 }, arrowed)?.platform).toBe("1");
+    expect(platformAtBerth({ x: 840, y: 160, width: 40, height: 20 }, elements)).toBeNull();
   });
 });

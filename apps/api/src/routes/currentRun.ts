@@ -12,7 +12,7 @@ import {
   resolveFreshRunMatch,
   fetchScheduleRowById,
   buildCandidateSchedules,
-  berthStanoxes,
+  berthPositionTiplocs,
   normalizeStp,
   londonToday,
   londonMinutesSinceMidnight,
@@ -461,6 +461,7 @@ export async function registerCurrentRunRoutes(
         | "boundary_correlated"
         | null;
       let positionScoped: boolean;
+      let positionSource: "smart" | "station_berth" | null;
       let effectiveRow: CandidateScheduleRow | null;
       let candidateSchedules: ReturnType<typeof buildCandidateSchedules>;
       let isSolidMatch: boolean;
@@ -474,9 +475,11 @@ export async function registerCurrentRunRoutes(
       if (lineageSchedule && occupancyLink) {
         matchStatus = "matched";
         matchBasis = occupancyLink.matchBasis as "step_chain" | "boundary_correlated";
-        // positionScoped describes this berth's own SMART coverage, independent of how the match
-        // was actually produced — still worth reporting honestly either way.
-        positionScoped = (await berthStanoxes(pool, tdArea, berth)).length > 0;
+        // positionScoped describes this berth's own position evidence (SMART, else an authored
+        // station berth), independent of how the match was actually produced — still worth
+        // reporting honestly either way.
+        positionSource = (await berthPositionTiplocs(pool, tdArea, berth)).source;
+        positionScoped = positionSource !== null;
         effectiveRow = lineageSchedule;
         isSolidMatch = occupancyLink.matchConfidence === "solid";
         // The link's own `traffic_day` (docs/adr/0007) is already the traffic day this schedule
@@ -519,6 +522,7 @@ export async function registerCurrentRunRoutes(
         matchStatus = fresh.matchStatus;
         matchBasis = fresh.matchBasis;
         positionScoped = fresh.positionScoped;
+        positionSource = fresh.positionSource;
         effectiveRow = fresh.effectiveRow;
         isSolidMatch = fresh.isSolidMatch;
         candidateSchedules = fresh.candidateSchedules;
@@ -919,7 +923,11 @@ export async function registerCurrentRunRoutes(
         // Without `popup.weak_matches` only solid matches reach here.
         matchStatus: matchDetails ? matchStatus : ("matched" as const),
         ...(matchDetails
-          ? { matchBasis, positionScoped, note: matchNote(matchStatus, matchBasis, positionScoped) }
+          ? {
+              matchBasis,
+              positionScoped,
+              note: matchNote(matchStatus, matchBasis, positionScoped, positionSource),
+            }
           : {}),
         effective: effective ? effectiveForViewer(effective, viewer) : null,
         delay: can(viewer, "popup.delay") ? delay : null,
@@ -944,10 +952,13 @@ function matchNote(
     | "boundary_correlated"
     | null,
   positionScoped: boolean,
+  positionSource: "smart" | "station_berth" | null = positionScoped ? "smart" : null,
 ): string {
-  const scopeNote = positionScoped
-    ? "scoped to schedules calling near this berth (SMART data)"
-    : "no SMART position data for this berth — matched by headcode alone, unscoped nationwide";
+  const scopeNote = !positionScoped
+    ? "no SMART position data for this berth — matched by headcode alone, unscoped nationwide"
+    : positionSource === "station_berth"
+      ? "scoped to schedules calling at the station this berth is drawn as part of (map-authored; no SMART data for this berth)"
+      : "scoped to schedules calling near this berth (SMART data)";
 
   if (status === "matched" && basis === "trust_activation") {
     return `Matched by garner's TRUST activation for a schedule ${scopeNote} — not a confirmed RLM identification.`;
